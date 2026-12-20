@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "k-graph"
+version = "0.1.0"
+description = "Evidence-backed repository knowledge graphs"
+requires-python = ">=3.10"
+dependencies = [
+    "llama-index-core>=0.14.26,<0.15",
+    "tree-sitter-language-pack==0.13.0",
+]
+
+[project.scripts]
+k-graph = "k_graph.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["k_graph*"]

@@ -1,0 +1,19 @@
+name: Knowledge graph
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  graph:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: ./
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: knowledge-graph
+          path: knowledge-graph.json
