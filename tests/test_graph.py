@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 
@@ -49,6 +50,12 @@ class GraphTests(unittest.TestCase):
             line = (self.root / evidence["path"]).read_text(encoding="utf-8").splitlines()[evidence["line"] - 1]
             self.assertIn(evidence["text"], line)
             self.assertTrue((self.root / evidence["target_path"]).is_file())
+            target = nodes[edge.target_id]
+            if target.label in {"symbol", "data_key"}:
+                target_lines = (self.root / evidence["target_path"]).read_text(encoding="utf-8").splitlines()
+                self.assertIn(target.properties["name"], "\n".join(
+                    target_lines[target.properties["start_line"] - 1:target.properties["end_line"]]
+                ))
 
     def test_rebuild_removes_deleted_and_changed_evidence(self):
         (self.root / "src" / "combat.py").unlink()
@@ -76,6 +83,32 @@ class GraphTests(unittest.TestCase):
         graph = build_graph(self.root)
         self.assertNotIn("file:private.md", graph.graph.nodes)
         self.assertNotIn("file:linked.md", graph.graph.nodes)
+
+    def test_design_and_planning_documents_link_to_code_and_data(self):
+        (self.root / "docs" / "design.md").write_text("# Design\nUse DamageResolver.\n", encoding="utf-8")
+        (self.root / "docs" / "planning.md").write_text("# Plan\nAdd combat damage.\n", encoding="utf-8")
+        (self.root / "src" / "DamageResolver.cs").write_text(
+            "class DamageResolver { public void ApplyDamage() {} }\n", encoding="utf-8"
+        )
+        (self.root / "data" / "rules.yaml").write_text("combat_damage: 2\n", encoding="utf-8")
+        triplets = build_graph(self.root).graph.get_triplets()
+        self.assertTrue(any(source.id == "section:docs/design.md:1"
+                            and target.id == "symbol:src/DamageResolver.cs:1:DamageResolver"
+                            and edge.label == "mentions" for source, edge, target in triplets))
+        self.assertTrue(any(source.id == "section:docs/planning.md:1"
+                            and target.id == "symbol:data/rules.yaml:1:combat_damage"
+                            and edge.label == "mentions" for source, edge, target in triplets))
+
+    def test_walks_repository_without_git_executable(self):
+        with patch("k_graph.graph.subprocess.run", side_effect=FileNotFoundError):
+            self.assertIn("file:docs/rules.md", build_graph(self.root).graph.nodes)
+
+    def test_generic_identifiers_do_not_create_noisy_mentions(self):
+        (self.root / "docs" / "design.md").write_text("# Design\nThe name is useful.\n", encoding="utf-8")
+        (self.root / "data" / "config.json").write_text('{"name": "game"}\n', encoding="utf-8")
+        triplets = build_graph(self.root).graph.get_triplets()
+        self.assertFalse(any(edge.label == "mentions" and target.id == "symbol:data/config.json:1:name"
+                             for _, edge, target in triplets))
 
 
 if __name__ == "__main__":

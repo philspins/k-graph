@@ -27,15 +27,22 @@ DECLARATIONS = {
     "type_declaration", "struct_specifier", "function_declarator",
     "pair", "block_mapping_pair",
 }
+COMMON_TERMS = {
+    "data", "file", "graph", "name", "path", "runs", "steps", "text",
+    "type", "uses", "value", "with",
+}
 
 
 def repository_files(root):
     """Respect Git's ignore rules when available, otherwise walk the directory."""
-    result = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        capture_output=True, check=False,
-    )
-    if result.returncode == 0:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            capture_output=True, check=False,
+        )
+    except FileNotFoundError:
+        result = None
+    if result is not None and result.returncode == 0:
         paths = (root / os.fsdecode(name) for name in result.stdout.split(b"\0") if name)
     else:
         paths = (
@@ -85,7 +92,7 @@ def symbols(text, language):
 
 def match_term(name, text):
     parts = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).replace("_", " ").replace("-", " ").split()
-    if not parts or sum(map(len, parts)) < 4:
+    if not parts or sum(map(len, parts)) < 4 or " ".join(parts).lower() in COMMON_TERMS:
         return None
     pattern = r"(?<!\w)" + r"[\s_-]*".join(map(re.escape, parts)) + r"(?!\w)"
     return re.search(pattern, text, re.IGNORECASE)
