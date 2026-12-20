@@ -17,7 +17,7 @@
       "name": "file:README.md",
       "properties": {
         "category": "doc",
-        "end_line": 213,
+        "end_line": 216,
         "path": "README.md",
         "start_line": 1
       }
@@ -83,7 +83,7 @@
       "name": "file:k_graph/__main__.py",
       "properties": {
         "category": "code",
-        "end_line": 69,
+        "end_line": 71,
         "path": "k_graph/__main__.py",
         "start_line": 1
       }
@@ -94,7 +94,7 @@
       "name": "file:k_graph/explore.py",
       "properties": {
         "category": "code",
-        "end_line": 278,
+        "end_line": 286,
         "path": "k_graph/explore.py",
         "start_line": 1
       }
@@ -127,7 +127,7 @@
       "name": "file:tests/test_explore.py",
       "properties": {
         "category": "code",
-        "end_line": 122,
+        "end_line": 131,
         "path": "tests/test_explore.py",
         "start_line": 1
       }
@@ -156,28 +156,41 @@
         "title": "k-graph"
       }
     },
-    "section:README.md:143": {
+    "section:README.md:100": {
       "embedding": null,
       "label": "section",
-      "name": "section:README.md:143",
+      "name": "section:README.md:100",
       "properties": {
         "category": "doc",
-        "end_line": 190,
+        "end_line": 145,
         "path": "README.md",
-        "start_line": 143,
+        "start_line": 100,
+        "text": "## GitHub Actions\n\nThe action generates the graph, then runs `--verify` on it. Add a workflow like this\nto the repository being analyzed, for example `.github/workflows/knowledge-graph.yml`.\nPin `philspins/k-graph` to the full SHA of a commit you have reviewed.\n\n```yaml\nname: Knowledge graph\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  graph:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          lfs: false                 # documents and code only; skip large binary assets\n          persist-credentials: false\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.12\"\n      - uses: philspins/k-graph@<reviewed-commit-sha>\n        id: graph\n        with:\n          output: ${{ runner.temp }}/knowledge-graph.json\n          # exclude: |\n          #   ^vendor/\n      - uses: actions/upload-artifact@v7\n        with:\n          name: knowledge-graph\n          path: ${{ steps.graph.outputs.graph }}\n          if-no-files-found: error\n          retention-days: 14\n```\n\nInputs: `repository` (default `.`), `output`, `include` and `exclude` (newline-separated\nregular expressions),\n`max-target-files`, and `include-weak` (`\"true\"` to enable). Inputs reach the shell\nthrough environment variables, not template expansion. The job needs only\n`contents: read`; the graph is uploaded as an artifact and never committed back.\nArtifacts follow GitHub retention and repository access settings, and the graph contains\nrepository text, so treat it like the repository.\n",
+        "title": "GitHub Actions"
+      }
+    },
+    "section:README.md:146": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:README.md:146",
+      "properties": {
+        "category": "doc",
+        "end_line": 193,
+        "path": "README.md",
+        "start_line": 146,
         "text": "## Graph\n\nNodes record a repository-relative `path`, a 1-based `start_line`/`end_line`\n(0\u20130 for an empty file or an asset), and a `category`: `doc`, `code`, `data` or `asset`.\nEvery file node's ID is `file:` plus its URL-encoded path.\n\n| Node label | Source |\n|---|---|\n| `document` | A Markdown, text or reStructuredText file. |\n| `section` | A document split at `#` headings (headings inside code fences are ignored). Holds `title` and `text`. |\n| `file` | A source code or data file. |\n| `asset` | Artwork and other binary files: images, PDFs, fonts, audio and 3D models. Records `bytes`; content is not read, and `start_line`/`end_line` are 0. |\n| `symbol` | Named declarations parsed by tree-sitter from Python, JavaScript, TypeScript, C# (classes, structs, records, interfaces, enums and enum members, methods, delegates), GDScript, Java, Go, Rust, C and C++. |\n| `data_key` | Keys in JSON and YAML files. CSV and TOML files get file nodes only. |\n\n| Edge | Meaning and evidence |\n|---|---|\n| `contains` | File \u2192 its sections, symbols and data keys. |\n| `links_to` | A relative Markdown link or image from a section to a scanned file or asset: `path`, `line`, `text`. |\n| `mentions` | A section names a file stem, symbol or data key: `path`, `line`, `text` (the matched document text), `match`, `target_path`, `target_line`. |\n\nMatching normalizes names, so `roll_dice`, `rollDice` and `roll-dice` match \"roll dice\",\n\"roll_dice\" or \"rolldice\". Each match is classed, and a section keeps the strongest, then\nearliest, occurrence of each term:\n\n| `match` | Document text | Example |\n|---|---|---|\n| `code` | Inside backticks or a code fence | `` `DamageRules` `` |\n| `identifier` | Has the same word boundaries as the name | `LineOfSight`, `line-of-sight` |\n| `phrase` | Several prose words, none a stopword | \"difficult terrain\" \u2192 `DifficultTerrain` |\n| `weak` | A lone prose word, or a phrase with a stopword | \"first\" \u2192 `First()`; only with `--include-weak` |\n\nThese are **candidate links**, not proof that code implements a rule. Review the\nevidence, or put names in backticks in documents to make links explicit. To limit noise:\n\n- Only the first definition of a name in each file is a target.\n- A name defined in more than `--max-target-files` files of one kind (file stem,\n  symbol, data key) is not linked; the CLI prints these ambiguous terms.\n- Very short names (under 4 letters) and a few generic names (`name`, `type`, `value`, \u2026)\n  are never linked.\n- Link destinations and URLs are not searched for names, so `(02-scenario-setup.md)` does\n  not mention `ScenarioSetup`.\n\n`--verify` checks every node's line range, section text and symbol name, and every edge's\ntext at its cited line, against the files on disk. It also checks that the matched text\nnormalizes to the target's name. Use it to detect a graph that is stale against its\nrepository.\n",
         "title": "Graph"
       }
     },
-    "section:README.md:191": {
+    "section:README.md:194": {
       "embedding": null,
       "label": "section",
-      "name": "section:README.md:191",
+      "name": "section:README.md:194",
       "properties": {
         "category": "doc",
-        "end_line": 213,
+        "end_line": 216,
         "path": "README.md",
-        "start_line": 191,
+        "start_line": 194,
         "text": "## Limitations\n\n- No synonyms or semantic matching: \"hit points\" does not match `Health`.\n- Qualified names (`Gh.Core`, `Engine.Apply`) are not linked as a whole; each part is\n  linked only if it appears by itself.\n- One-word rule terms (for example a condition named in prose) are `weak` matches, so they\n  link only when written in backticks or with `--include-weak`.\n- The ambiguity cap hides real links for names that are defined in many files, such as\n  stats repeated in a large data set. Raise `--max-target-files` or `--exclude` the data.\n- Not parsed: Unity scenes, prefabs and `.asset`/`.meta` files, shaders, `.csproj` and\n  `.asmdef` files, PowerShell and shell scripts. Links to those files create no edges.\n  Artwork assets are nodes, but are reached only by explicit links, not by name.\n- Reference-style Markdown links (`[text][ref]`), setext (underlined) headings and link\n  destinations containing spaces are not recognized.\n- Files are read as UTF-8; binary and undecodable files are skipped. Git-ignored files,\n  symlinks, and common dependency/build directories are excluded. Outside a Git\n  repository the tool walks files, excluding the same directories and symlinks.\n- Section text is stored in the graph, so output for a documentation-heavy repository can\n  be large (about 60 MB for a repository with 28,000 lines of Markdown and 300 JSON\n  data files).\n\nSee [docs/VALIDATION.md](docs/VALIDATION.md) for results against the board game repository\nand the AI Counsel design review.",
         "title": "Limitations"
       }
@@ -201,10 +214,10 @@
       "name": "section:README.md:63",
       "properties": {
         "category": "doc",
-        "end_line": 96,
+        "end_line": 99,
         "path": "README.md",
         "start_line": 63,
-        "text": "## Explore a graph\n\n```sh\nk-graph-explore knowledge-graph.json --repository /path/to/My-First-Board-Game\n```\n\nThis opens a small read-only web app at `http://127.0.0.1:8765/`. The graph must be one\nbuilt from the `--repository` folder (`k-graph <folder> --output <graph>`): `--repository`\nonly tells the explorer where to read source lines from. If the graph's files aren't in that\nfolder, the explorer prints a warning and shows it in the header.\n\n- **Overview** (click \"k-graph explorer\" in the header): an animated force-directed graph of\n  the most-referenced nodes, sized by number of references (`mentions` and `links_to`\n  edges) and colored by category. Drag nodes to move and pin them, drag the background to\n  pan, scroll to zoom. Click a node to highlight its neighbours and list its connections in a\n  pane on the right; click a connection to move to it. Choose how many nodes to show,\n  include `contains` edges, or switch to a layered layout (documents on one side, what they\n  reference on the other; without `contains` edges the reference graph is acyclic).\n- **Search and filters** (left): search names, titles and paths, filter by node type, and\n  limit search and the overview to Docs, Code, Data or Assets.\n- **Details** (\"Open details and source\"): a node's neighbourhood, its source lines or\n  artwork preview, and every edge with its evidence. Filter mentions by match kind, and click\n  a cited line to show it in the source pane.\n\nWith `--repository`, source lines and images are read from the repository, and each edge\nis marked \u2713 if its text is still at the cited line or \u2717 stale if not. Without it, only\nsection text stored in the graph is shown.\n\nUse `--port` to change the port and `--no-browser` to not open a browser. The server\nbinds to `127.0.0.1` by default, uses only the Python standard library and a vendored copy\nof [force-graph](https://github.com/vasturiano/force-graph) (MIT), makes no network\nrequests, and serves source and images only for files that are nodes in the graph. Each node page opens with a `#node-id` URL that\ncan be bookmarked.\n",
+        "text": "## Explore a graph\n\n```sh\nk-graph-explore knowledge-graph.json --repository /path/to/My-First-Board-Game\n```\n\nThis opens a small read-only web app at `http://127.0.0.1:8765/`. The graph must be one\nbuilt from the `--repository` folder (`k-graph <folder> --output <graph>`): `--repository`\nonly tells the explorer where to read source lines from. If the graph's files aren't in that\nfolder, the explorer prints a warning and shows it in the header.\n\n- **Overview** (click \"k-graph explorer\" in the header): an animated force-directed graph of\n  the most-referenced nodes, sized by number of references (`mentions` and `links_to`\n  edges) and colored by category. Drag nodes to move and pin them, drag the background to\n  pan, scroll to zoom. Click a node to highlight its neighbours and list its connections in a\n  pane on the right. Click a connection to centre the view on it at the current zoom; one the\n  overview left out is added beside the node you came from. **Back** in the pane returns to\n  the previous node. Choose how many nodes to show,\n  include `contains` edges, or switch to a layered layout (documents on one side, what they\n  reference on the other; without `contains` edges the reference graph is acyclic).\n- **Search and filters** (left): search names, titles and paths, filter by node type, and\n  limit search and the overview to Docs, Code, Data or Assets. The button beside the search\n  box collapses the panel.\n- **Details** (\"Open details and source\"): a node's neighbourhood, its source lines or\n  artwork preview, and every edge with its evidence. Filter mentions by match kind, and click\n  a cited line to show it in the source pane.\n\nWith `--repository`, source lines and images are read from the repository, and each edge\nis marked \u2713 if its text is still at the cited line or \u2717 stale if not. Without it, only\nsection text stored in the graph is shown.\n\nUse `--port` to change the port and `--no-browser` to not open a browser. The server\nbinds to `127.0.0.1` by default, uses only the Python standard library and a vendored copy\nof [force-graph](https://github.com/vasturiano/force-graph) (MIT), makes no network\nrequests, and serves source and images only for files that are nodes in the graph. Each node page opens with a `#node-id` URL that\ncan be bookmarked.\n",
         "title": "Explore a graph"
       }
     },
@@ -219,19 +232,6 @@
         "start_line": 9,
         "text": "## Run locally\n\nRequires Python 3.10+ and Git (for Git ignore rules).\n\n```sh\npython -m pip install .\nk-graph /path/to/My-First-Board-Game --output knowledge-graph.json\nk-graph /path/to/My-First-Board-Game --output knowledge-graph.json --verify\n```\n\n| Option | Effect |\n|---|---|\n| `--ignore-file PATH` | Use this file's `.gitignore`-style patterns instead of the repository's `.kgraphignore` (see below). |\n| `--include REGEX` | Scan only files whose repository-relative path (for example `docs/rules.md`) matches `REGEX` anywhere. Repeatable; a path needs to match one. Anchor with `^` for a directory: `--include '^(docs\\|src)/'`. |\n| `--exclude REGEX` | Skip files whose repository-relative path matches `REGEX` anywhere, for example `'^vendor/'` or `'\\.min\\.js$'`. Repeatable; applied after `--include`. |\n| `--max-target-files N` | Don't link a term defined in more than `N` files of one kind (default 5). Skipped terms are printed. |\n| `--include-weak` | Also link lone prose words, such as \"first\" to a `First()` method. Noisy. |\n| `--verify` | Instead of generating, re-check an existing `--output` graph against the repository. Exits 1 and lists every stale or unverifiable entry. |\n\nThe output is a LlamaIndex `SimplePropertyGraphStore` JSON file:\n\n```python\nfrom llama_index.core.graph_stores import SimplePropertyGraphStore\n\ngraph = SimplePropertyGraphStore.from_persist_path(\"knowledge-graph.json\")\nfor source, edge, target in graph.get_triplets(relation_names=[\"mentions\", \"links_to\"]):\n    print(source.id, edge.label, target.id, edge.properties)\n```\n\nRe-run after changes; the graph is rebuilt from the current files, so deleted\nfiles and obsolete edges disappear. The output itself is excluded from the scan.\n",
         "title": "Run locally"
-      }
-    },
-    "section:README.md:97": {
-      "embedding": null,
-      "label": "section",
-      "name": "section:README.md:97",
-      "properties": {
-        "category": "doc",
-        "end_line": 142,
-        "path": "README.md",
-        "start_line": 97,
-        "text": "## GitHub Actions\n\nThe action generates the graph, then runs `--verify` on it. Add a workflow like this\nto the repository being analyzed, for example `.github/workflows/knowledge-graph.yml`.\nPin `philspins/k-graph` to the full SHA of a commit you have reviewed.\n\n```yaml\nname: Knowledge graph\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  graph:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          lfs: false                 # documents and code only; skip large binary assets\n          persist-credentials: false\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.12\"\n      - uses: philspins/k-graph@<reviewed-commit-sha>\n        id: graph\n        with:\n          output: ${{ runner.temp }}/knowledge-graph.json\n          # exclude: |\n          #   ^vendor/\n      - uses: actions/upload-artifact@v7\n        with:\n          name: knowledge-graph\n          path: ${{ steps.graph.outputs.graph }}\n          if-no-files-found: error\n          retention-days: 14\n```\n\nInputs: `repository` (default `.`), `output`, `include` and `exclude` (newline-separated\nregular expressions),\n`max-target-files`, and `include-weak` (`\"true\"` to enable). Inputs reach the shell\nthrough environment variables, not template expansion. The job needs only\n`contents: read`; the graph is uploaded as an artifact and never committed back.\nArtifacts follow GitHub retention and repository access settings, and the graph contains\nrepository text, so treat it like the repository.\n",
-        "title": "GitHub Actions"
       }
     },
     "section:docs/HANDOFF.md:1": {
@@ -1385,7 +1385,7 @@
       "name": "symbol:k_graph/__main__.py:20:main",
       "properties": {
         "category": "code",
-        "end_line": 65,
+        "end_line": 67,
         "name": "main",
         "path": "k_graph/__main__.py",
         "start_line": 20
@@ -2009,7 +2009,7 @@
       "name": "symbol:k_graph/explore.py:246:main",
       "properties": {
         "category": "code",
-        "end_line": 274,
+        "end_line": 282,
         "name": "main",
         "path": "k_graph/explore.py",
         "start_line": 246
@@ -2645,7 +2645,7 @@
       "name": "symbol:tests/test_explore.py:16:ExplorerTests",
       "properties": {
         "category": "code",
-        "end_line": 118,
+        "end_line": 127,
         "name": "ExplorerTests",
         "path": "tests/test_explore.py",
         "start_line": 16
@@ -2675,124 +2675,136 @@
         "start_line": 37
       }
     },
-    "symbol:tests/test_explore.py:45:test_search_ranks_exact_names_first_and_filters_by_label": {
+    "symbol:tests/test_explore.py:45:test_main_rejects_a_repository_that_is_not_a_directory": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:45:test_search_ranks_exact_names_first_and_filters_by_label",
+      "name": "symbol:tests/test_explore.py:45:test_main_rejects_a_repository_that_is_not_a_directory",
       "properties": {
         "category": "code",
-        "end_line": 49,
-        "name": "test_search_ranks_exact_names_first_and_filters_by_label",
+        "end_line": 52,
+        "name": "test_main_rejects_a_repository_that_is_not_a_directory",
         "path": "tests/test_explore.py",
         "start_line": 45
       }
     },
-    "symbol:tests/test_explore.py:51:test_node_lists_edges_with_checked_evidence": {
+    "symbol:tests/test_explore.py:54:test_search_ranks_exact_names_first_and_filters_by_label": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:51:test_node_lists_edges_with_checked_evidence",
+      "name": "symbol:tests/test_explore.py:54:test_search_ranks_exact_names_first_and_filters_by_label",
       "properties": {
         "category": "code",
-        "end_line": 59,
+        "end_line": 58,
+        "name": "test_search_ranks_exact_names_first_and_filters_by_label",
+        "path": "tests/test_explore.py",
+        "start_line": 54
+      }
+    },
+    "symbol:tests/test_explore.py:60:test_node_lists_edges_with_checked_evidence": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_explore.py:60:test_node_lists_edges_with_checked_evidence",
+      "properties": {
+        "category": "code",
+        "end_line": 68,
         "name": "test_node_lists_edges_with_checked_evidence",
         "path": "tests/test_explore.py",
-        "start_line": 51
+        "start_line": 60
       }
     },
-    "symbol:tests/test_explore.py:61:test_source_is_limited_to_files_in_the_graph": {
+    "symbol:tests/test_explore.py:70:test_source_is_limited_to_files_in_the_graph": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:61:test_source_is_limited_to_files_in_the_graph",
+      "name": "symbol:tests/test_explore.py:70:test_source_is_limited_to_files_in_the_graph",
       "properties": {
         "category": "code",
-        "end_line": 66,
+        "end_line": 75,
         "name": "test_source_is_limited_to_files_in_the_graph",
         "path": "tests/test_explore.py",
-        "start_line": 61
+        "start_line": 70
       }
     },
-    "symbol:tests/test_explore.py:68:test_overview_ranks_by_references_and_filters_by_category": {
+    "symbol:tests/test_explore.py:77:test_overview_ranks_by_references_and_filters_by_category": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:68:test_overview_ranks_by_references_and_filters_by_category",
+      "name": "symbol:tests/test_explore.py:77:test_overview_ranks_by_references_and_filters_by_category",
       "properties": {
         "category": "code",
-        "end_line": 80,
+        "end_line": 89,
         "name": "test_overview_ranks_by_references_and_filters_by_category",
         "path": "tests/test_explore.py",
-        "start_line": 68
+        "start_line": 77
       }
     },
-    "symbol:tests/test_explore.py:73:source": {
+    "symbol:tests/test_explore.py:82:source": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:73:source",
+      "name": "symbol:tests/test_explore.py:82:source",
       "properties": {
         "category": "code",
-        "end_line": 73,
+        "end_line": 82,
         "name": "source",
-        "path": "tests/test_explore.py",
-        "start_line": 73
-      }
-    },
-    "symbol:tests/test_explore.py:73:target": {
-      "embedding": null,
-      "label": "symbol",
-      "name": "symbol:tests/test_explore.py:73:target",
-      "properties": {
-        "category": "code",
-        "end_line": 73,
-        "name": "target",
-        "path": "tests/test_explore.py",
-        "start_line": 73
-      }
-    },
-    "symbol:tests/test_explore.py:74:label": {
-      "embedding": null,
-      "label": "symbol",
-      "name": "symbol:tests/test_explore.py:74:label",
-      "properties": {
-        "category": "code",
-        "end_line": 74,
-        "name": "label",
-        "path": "tests/test_explore.py",
-        "start_line": 74
-      }
-    },
-    "symbol:tests/test_explore.py:74:match": {
-      "embedding": null,
-      "label": "symbol",
-      "name": "symbol:tests/test_explore.py:74:match",
-      "properties": {
-        "category": "code",
-        "end_line": 74,
-        "name": "match",
-        "path": "tests/test_explore.py",
-        "start_line": 74
-      }
-    },
-    "symbol:tests/test_explore.py:82:test_raw_serves_only_image_assets_in_the_graph": {
-      "embedding": null,
-      "label": "symbol",
-      "name": "symbol:tests/test_explore.py:82:test_raw_serves_only_image_assets_in_the_graph",
-      "properties": {
-        "category": "code",
-        "end_line": 86,
-        "name": "test_raw_serves_only_image_assets_in_the_graph",
         "path": "tests/test_explore.py",
         "start_line": 82
       }
     },
-    "symbol:tests/test_explore.py:88:test_http_endpoints": {
+    "symbol:tests/test_explore.py:82:target": {
       "embedding": null,
       "label": "symbol",
-      "name": "symbol:tests/test_explore.py:88:test_http_endpoints",
+      "name": "symbol:tests/test_explore.py:82:target",
       "properties": {
         "category": "code",
-        "end_line": 118,
+        "end_line": 82,
+        "name": "target",
+        "path": "tests/test_explore.py",
+        "start_line": 82
+      }
+    },
+    "symbol:tests/test_explore.py:83:label": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_explore.py:83:label",
+      "properties": {
+        "category": "code",
+        "end_line": 83,
+        "name": "label",
+        "path": "tests/test_explore.py",
+        "start_line": 83
+      }
+    },
+    "symbol:tests/test_explore.py:83:match": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_explore.py:83:match",
+      "properties": {
+        "category": "code",
+        "end_line": 83,
+        "name": "match",
+        "path": "tests/test_explore.py",
+        "start_line": 83
+      }
+    },
+    "symbol:tests/test_explore.py:91:test_raw_serves_only_image_assets_in_the_graph": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_explore.py:91:test_raw_serves_only_image_assets_in_the_graph",
+      "properties": {
+        "category": "code",
+        "end_line": 95,
+        "name": "test_raw_serves_only_image_assets_in_the_graph",
+        "path": "tests/test_explore.py",
+        "start_line": 91
+      }
+    },
+    "symbol:tests/test_explore.py:97:test_http_endpoints": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_explore.py:97:test_http_endpoints",
+      "properties": {
+        "category": "code",
+        "end_line": 127,
         "name": "test_http_endpoints",
         "path": "tests/test_explore.py",
-        "start_line": 88
+        "start_line": 97
       }
     },
     "symbol:tests/test_graph.py:109:test_walks_repository_without_git_executable": {
@@ -3397,17 +3409,23 @@
       "source_id": "file:README.md",
       "target_id": "section:README.md:1"
     },
-    "file:README.md_contains_section:README.md:143": {
+    "file:README.md_contains_section:README.md:100": {
       "label": "contains",
       "properties": {},
       "source_id": "file:README.md",
-      "target_id": "section:README.md:143"
+      "target_id": "section:README.md:100"
     },
-    "file:README.md_contains_section:README.md:191": {
+    "file:README.md_contains_section:README.md:146": {
       "label": "contains",
       "properties": {},
       "source_id": "file:README.md",
-      "target_id": "section:README.md:191"
+      "target_id": "section:README.md:146"
+    },
+    "file:README.md_contains_section:README.md:194": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:README.md",
+      "target_id": "section:README.md:194"
     },
     "file:README.md_contains_section:README.md:41": {
       "label": "contains",
@@ -3426,12 +3444,6 @@
       "properties": {},
       "source_id": "file:README.md",
       "target_id": "section:README.md:9"
-    },
-    "file:README.md_contains_section:README.md:97": {
-      "label": "contains",
-      "properties": {},
-      "source_id": "file:README.md",
-      "target_id": "section:README.md:97"
     },
     "file:action.yml_contains_symbol:action.yml:10:include": {
       "label": "contains",
@@ -4435,65 +4447,71 @@
       "source_id": "file:tests/test_explore.py",
       "target_id": "symbol:tests/test_explore.py:37:test_reports_files_missing_from_the_repository"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:45:test_search_ranks_exact_names_first_and_filters_by_label": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:45:test_main_rejects_a_repository_that_is_not_a_directory": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:45:test_search_ranks_exact_names_first_and_filters_by_label"
+      "target_id": "symbol:tests/test_explore.py:45:test_main_rejects_a_repository_that_is_not_a_directory"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:51:test_node_lists_edges_with_checked_evidence": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:54:test_search_ranks_exact_names_first_and_filters_by_label": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:51:test_node_lists_edges_with_checked_evidence"
+      "target_id": "symbol:tests/test_explore.py:54:test_search_ranks_exact_names_first_and_filters_by_label"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:61:test_source_is_limited_to_files_in_the_graph": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:60:test_node_lists_edges_with_checked_evidence": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:61:test_source_is_limited_to_files_in_the_graph"
+      "target_id": "symbol:tests/test_explore.py:60:test_node_lists_edges_with_checked_evidence"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:68:test_overview_ranks_by_references_and_filters_by_category": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:70:test_source_is_limited_to_files_in_the_graph": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:68:test_overview_ranks_by_references_and_filters_by_category"
+      "target_id": "symbol:tests/test_explore.py:70:test_source_is_limited_to_files_in_the_graph"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:73:source": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:77:test_overview_ranks_by_references_and_filters_by_category": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:73:source"
+      "target_id": "symbol:tests/test_explore.py:77:test_overview_ranks_by_references_and_filters_by_category"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:73:target": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:82:source": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:73:target"
+      "target_id": "symbol:tests/test_explore.py:82:source"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:74:label": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:82:target": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:74:label"
+      "target_id": "symbol:tests/test_explore.py:82:target"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:74:match": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:83:label": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:74:match"
+      "target_id": "symbol:tests/test_explore.py:83:label"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:82:test_raw_serves_only_image_assets_in_the_graph": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:83:match": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:82:test_raw_serves_only_image_assets_in_the_graph"
+      "target_id": "symbol:tests/test_explore.py:83:match"
     },
-    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:88:test_http_endpoints": {
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:91:test_raw_serves_only_image_assets_in_the_graph": {
       "label": "contains",
       "properties": {},
       "source_id": "file:tests/test_explore.py",
-      "target_id": "symbol:tests/test_explore.py:88:test_http_endpoints"
+      "target_id": "symbol:tests/test_explore.py:91:test_raw_serves_only_image_assets_in_the_graph"
+    },
+    "file:tests/test_explore.py_contains_symbol:tests/test_explore.py:97:test_http_endpoints": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_explore.py",
+      "target_id": "symbol:tests/test_explore.py:97:test_http_endpoints"
     },
     "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:109:test_walks_repository_without_git_executable": {
       "label": "contains",
@@ -4687,124 +4705,436 @@
       "source_id": "file:tests/test_graph.py",
       "target_id": "symbol:tests/test_graph.py:94:test_design_and_planning_documents_link_to_code_and_data"
     },
-    "section:README.md:143_mentions_symbol:action.yml:10:include": {
+    "section:README.md:100_mentions_file:.github/workflows/knowledge-graph.yml": {
       "label": "mentions",
       "properties": {
-        "line": 173,
+        "line": 103,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge-graph"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials": {
+      "label": "mentions",
+      "properties": {
+        "line": 120,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 13,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "persist-credentials"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:16:python-version": {
+      "label": "mentions",
+      "properties": {
+        "line": 123,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 16,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "python-version"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:16:python-version"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found": {
+      "label": "mentions",
+      "properties": {
+        "line": 134,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 35,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "if-no-files-found"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch": {
+      "label": "mentions",
+      "properties": {
+        "line": 109,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "workflow_dispatch"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "mentions",
+      "properties": {
+        "line": 110,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 5,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "permissions"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "label": "mentions",
+      "properties": {
+        "line": 111,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 6,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "contents"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:7:jobs": {
+      "label": "mentions",
+      "properties": {
+        "line": 112,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "jobs"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    },
+    "section:README.md:100_mentions_symbol:.github/workflows/knowledge-graph.yml:9:runs-on": {
+      "label": "mentions",
+      "properties": {
+        "line": 114,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 9,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "runs-on"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    },
+    "section:README.md:100_mentions_symbol:action.yml:10:include": {
+      "label": "mentions",
+      "properties": {
+        "line": 138,
         "match": "code",
         "path": "README.md",
         "target_line": 10,
         "target_path": "action.yml",
         "text": "include"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:100",
       "target_id": "symbol:action.yml:10:include"
     },
-    "section:README.md:143_mentions_symbol:action.yml:16:max-target-files": {
+    "section:README.md:100_mentions_symbol:action.yml:13:exclude": {
       "label": "mentions",
       "properties": {
-        "line": 179,
+        "line": 128,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 13,
+        "target_path": "action.yml",
+        "text": "exclude"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:action.yml:13:exclude"
+    },
+    "section:README.md:100_mentions_symbol:action.yml:16:max-target-files": {
+      "label": "mentions",
+      "properties": {
+        "line": 140,
         "match": "code",
         "path": "README.md",
         "target_line": 16,
         "target_path": "action.yml",
         "text": "max-target-files"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:100",
       "target_id": "symbol:action.yml:16:max-target-files"
     },
-    "section:README.md:143_mentions_symbol:action.yml:19:include-weak": {
+    "section:README.md:100_mentions_symbol:action.yml:19:include-weak": {
       "label": "mentions",
       "properties": {
-        "line": 173,
+        "line": 140,
         "match": "code",
         "path": "README.md",
         "target_line": 19,
         "target_path": "action.yml",
         "text": "include-weak"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:100",
       "target_id": "symbol:action.yml:19:include-weak"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:117:target": {
+    "section:README.md:100_mentions_symbol:action.yml:22:outputs": {
       "label": "mentions",
       "properties": {
-        "line": 179,
+        "line": 133,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 22,
+        "target_path": "action.yml",
+        "text": "outputs"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:action.yml:22:outputs"
+    },
+    "section:README.md:100_mentions_symbol:action.yml:23:graph": {
+      "label": "mentions",
+      "properties": {
+        "line": 133,
+        "match": "qualified",
+        "path": "README.md",
+        "target_line": 23,
+        "target_path": "action.yml",
+        "text": "outputs.graph"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:action.yml:23:graph"
+    },
+    "section:README.md:100_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 138,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:README.md:100_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 127,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "section:README.md:100_mentions_symbol:k_graph/explore.py:117:target": {
+      "label": "mentions",
+      "properties": {
+        "line": 140,
         "match": "code",
         "path": "README.md",
         "target_line": 117,
         "target_path": "k_graph/explore.py",
         "text": "target"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:100",
       "target_id": "symbol:k_graph/explore.py:117:target"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:118:match": {
+    "section:README.md:100_mentions_symbol:k_graph/explore.py:228:error": {
       "label": "mentions",
       "properties": {
-        "line": 162,
+        "line": 134,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 228,
+        "target_path": "k_graph/explore.py",
+        "text": "error"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:k_graph/explore.py:228:error"
+    },
+    "section:README.md:100_mentions_symbol:k_graph/explore.py:70:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 138,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 70,
+        "target_path": "k_graph/explore.py",
+        "text": "repository"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:k_graph/explore.py:70:repository"
+    },
+    "section:README.md:100_mentions_symbol:k_graph/explore.py:71:files": {
+      "label": "mentions",
+      "properties": {
+        "line": 134,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 71,
+        "target_path": "k_graph/explore.py",
+        "text": "files"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:k_graph/explore.py:71:files"
+    },
+    "section:README.md:100_mentions_symbol:tests/test_explore.py:17:setUp": {
+      "label": "mentions",
+      "properties": {
+        "line": 121,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 17,
+        "target_path": "tests/test_explore.py",
+        "text": "setup"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:tests/test_explore.py:17:setUp"
+    },
+    "section:README.md:100_mentions_symbol:tests/test_explore.py:82:target": {
+      "label": "mentions",
+      "properties": {
+        "line": 140,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 82,
+        "target_path": "tests/test_explore.py",
+        "text": "target"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:tests/test_explore.py:82:target"
+    },
+    "section:README.md:100_mentions_symbol:tests/test_graph.py:19:setUp": {
+      "label": "mentions",
+      "properties": {
+        "line": 121,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 19,
+        "target_path": "tests/test_graph.py",
+        "text": "setup"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:tests/test_graph.py:19:setUp"
+    },
+    "section:README.md:100_mentions_symbol:tests/test_graph.py:294:target": {
+      "label": "mentions",
+      "properties": {
+        "line": 140,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 294,
+        "target_path": "tests/test_graph.py",
+        "text": "target"
+      },
+      "source_id": "section:README.md:100",
+      "target_id": "symbol:tests/test_graph.py:294:target"
+    },
+    "section:README.md:146_mentions_symbol:action.yml:10:include": {
+      "label": "mentions",
+      "properties": {
+        "line": 176,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 10,
+        "target_path": "action.yml",
+        "text": "include"
+      },
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:action.yml:10:include"
+    },
+    "section:README.md:146_mentions_symbol:action.yml:16:max-target-files": {
+      "label": "mentions",
+      "properties": {
+        "line": 182,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 16,
+        "target_path": "action.yml",
+        "text": "max-target-files"
+      },
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:action.yml:16:max-target-files"
+    },
+    "section:README.md:146_mentions_symbol:action.yml:19:include-weak": {
+      "label": "mentions",
+      "properties": {
+        "line": 176,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 19,
+        "target_path": "action.yml",
+        "text": "include-weak"
+      },
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:action.yml:19:include-weak"
+    },
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:117:target": {
+      "label": "mentions",
+      "properties": {
+        "line": 182,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 117,
+        "target_path": "k_graph/explore.py",
+        "text": "target"
+      },
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:k_graph/explore.py:117:target"
+    },
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:118:match": {
+      "label": "mentions",
+      "properties": {
+        "line": 165,
         "match": "code",
         "path": "README.md",
         "target_line": 118,
         "target_path": "k_graph/explore.py",
         "text": "match"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:118:match"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:13:asset": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:13:asset": {
       "label": "mentions",
       "properties": {
-        "line": 146,
+        "line": 149,
         "match": "code",
         "path": "README.md",
         "target_line": 13,
         "target_path": "k_graph/explore.py",
         "text": "asset"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:13:asset"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:13:data_key": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:13:data_key": {
       "label": "mentions",
       "properties": {
-        "line": 156,
+        "line": 159,
         "match": "code",
         "path": "README.md",
         "target_line": 13,
         "target_path": "k_graph/explore.py",
         "text": "data_key"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:13:data_key"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:13:document": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:13:document": {
       "label": "mentions",
       "properties": {
-        "line": 151,
+        "line": 154,
         "match": "code",
         "path": "README.md",
         "target_line": 13,
         "target_path": "k_graph/explore.py",
         "text": "document"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:13:document"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:13:section": {
-      "label": "mentions",
-      "properties": {
-        "line": 152,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 13,
-        "target_path": "k_graph/explore.py",
-        "text": "section"
-      },
-      "source_id": "section:README.md:143",
-      "target_id": "symbol:k_graph/explore.py:13:section"
-    },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:13:symbol": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:13:section": {
       "label": "mentions",
       "properties": {
         "line": 155,
@@ -4812,331 +5142,344 @@
         "path": "README.md",
         "target_line": 13,
         "target_path": "k_graph/explore.py",
-        "text": "symbol"
+        "text": "section"
       },
-      "source_id": "section:README.md:143",
-      "target_id": "symbol:k_graph/explore.py:13:symbol"
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:k_graph/explore.py:13:section"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:22:category": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:13:symbol": {
       "label": "mentions",
       "properties": {
-        "line": 146,
+        "line": 158,
+        "match": "code",
+        "path": "README.md",
+        "target_line": 13,
+        "target_path": "k_graph/explore.py",
+        "text": "symbol"
+      },
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:k_graph/explore.py:13:symbol"
+    },
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:22:category": {
+      "label": "mentions",
+      "properties": {
+        "line": 149,
         "match": "code",
         "path": "README.md",
         "target_line": 22,
         "target_path": "k_graph/explore.py",
         "text": "category"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:22:category"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:71:files": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:71:files": {
       "label": "mentions",
       "properties": {
-        "line": 179,
+        "line": 182,
         "match": "code",
         "path": "README.md",
         "target_line": 71,
         "target_path": "k_graph/explore.py",
         "text": "files"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:71:files"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:78:title": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:78:title": {
       "label": "mentions",
       "properties": {
-        "line": 152,
+        "line": 155,
         "match": "code",
         "path": "README.md",
         "target_line": 78,
         "target_path": "k_graph/explore.py",
         "text": "title"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:78:title"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:84:end_line": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:84:end_line": {
       "label": "mentions",
       "properties": {
-        "line": 145,
+        "line": 148,
         "match": "code",
         "path": "README.md",
         "target_line": 84,
         "target_path": "k_graph/explore.py",
         "text": "end_line"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:84:end_line"
     },
-    "section:README.md:143_mentions_symbol:k_graph/explore.py:84:start_line": {
+    "section:README.md:146_mentions_symbol:k_graph/explore.py:84:start_line": {
       "label": "mentions",
       "properties": {
-        "line": 145,
+        "line": 148,
         "match": "code",
         "path": "README.md",
         "target_line": 84,
         "target_path": "k_graph/explore.py",
         "text": "start_line"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/explore.py:84:start_line"
     },
-    "section:README.md:143_mentions_symbol:k_graph/graph.py:272:category": {
+    "section:README.md:146_mentions_symbol:k_graph/graph.py:272:category": {
       "label": "mentions",
       "properties": {
-        "line": 146,
+        "line": 149,
         "match": "code",
         "path": "README.md",
         "target_line": 272,
         "target_path": "k_graph/graph.py",
         "text": "category"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/graph.py:272:category"
     },
-    "section:README.md:143_mentions_symbol:k_graph/graph.py:272:end_line": {
+    "section:README.md:146_mentions_symbol:k_graph/graph.py:272:end_line": {
       "label": "mentions",
       "properties": {
-        "line": 145,
+        "line": 148,
         "match": "code",
         "path": "README.md",
         "target_line": 272,
         "target_path": "k_graph/graph.py",
         "text": "end_line"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/graph.py:272:end_line"
     },
-    "section:README.md:143_mentions_symbol:k_graph/graph.py:272:start_line": {
+    "section:README.md:146_mentions_symbol:k_graph/graph.py:272:start_line": {
       "label": "mentions",
       "properties": {
-        "line": 145,
+        "line": 148,
         "match": "code",
         "path": "README.md",
         "target_line": 272,
         "target_path": "k_graph/graph.py",
         "text": "start_line"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:k_graph/graph.py:272:start_line"
     },
-    "section:README.md:143_mentions_symbol:tests/test_explore.py:17:setUp": {
+    "section:README.md:146_mentions_symbol:tests/test_explore.py:17:setUp": {
       "label": "mentions",
       "properties": {
-        "line": 183,
+        "line": 186,
         "match": "code",
         "path": "README.md",
         "target_line": 17,
         "target_path": "tests/test_explore.py",
         "text": "setup"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:tests/test_explore.py:17:setUp"
     },
-    "section:README.md:143_mentions_symbol:tests/test_explore.py:73:target": {
+    "section:README.md:146_mentions_symbol:tests/test_explore.py:82:target": {
       "label": "mentions",
       "properties": {
-        "line": 179,
+        "line": 182,
         "match": "code",
         "path": "README.md",
-        "target_line": 73,
+        "target_line": 82,
         "target_path": "tests/test_explore.py",
         "text": "target"
       },
-      "source_id": "section:README.md:143",
-      "target_id": "symbol:tests/test_explore.py:73:target"
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:tests/test_explore.py:82:target"
     },
-    "section:README.md:143_mentions_symbol:tests/test_explore.py:74:match": {
+    "section:README.md:146_mentions_symbol:tests/test_explore.py:83:match": {
       "label": "mentions",
       "properties": {
-        "line": 162,
+        "line": 165,
         "match": "code",
         "path": "README.md",
-        "target_line": 74,
+        "target_line": 83,
         "target_path": "tests/test_explore.py",
         "text": "match"
       },
-      "source_id": "section:README.md:143",
-      "target_id": "symbol:tests/test_explore.py:74:match"
+      "source_id": "section:README.md:146",
+      "target_id": "symbol:tests/test_explore.py:83:match"
     },
-    "section:README.md:143_mentions_symbol:tests/test_graph.py:136:mentions": {
+    "section:README.md:146_mentions_symbol:tests/test_graph.py:136:mentions": {
       "label": "mentions",
       "properties": {
-        "line": 162,
+        "line": 165,
         "match": "code",
         "path": "README.md",
         "target_line": 136,
         "target_path": "tests/test_graph.py",
         "text": "mentions"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:tests/test_graph.py:136:mentions"
     },
-    "section:README.md:143_mentions_symbol:tests/test_graph.py:175:data_key": {
+    "section:README.md:146_mentions_symbol:tests/test_graph.py:175:data_key": {
       "label": "mentions",
       "properties": {
-        "line": 156,
+        "line": 159,
         "match": "code",
         "path": "README.md",
         "target_line": 175,
         "target_path": "tests/test_graph.py",
         "text": "data_key"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:tests/test_graph.py:175:data_key"
     },
-    "section:README.md:143_mentions_symbol:tests/test_graph.py:19:setUp": {
+    "section:README.md:146_mentions_symbol:tests/test_graph.py:19:setUp": {
       "label": "mentions",
       "properties": {
-        "line": 183,
+        "line": 186,
         "match": "code",
         "path": "README.md",
         "target_line": 19,
         "target_path": "tests/test_graph.py",
         "text": "setup"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:tests/test_graph.py:19:setUp"
     },
-    "section:README.md:143_mentions_symbol:tests/test_graph.py:294:target": {
+    "section:README.md:146_mentions_symbol:tests/test_graph.py:294:target": {
       "label": "mentions",
       "properties": {
-        "line": 179,
+        "line": 182,
         "match": "code",
         "path": "README.md",
         "target_line": 294,
         "target_path": "tests/test_graph.py",
         "text": "target"
       },
-      "source_id": "section:README.md:143",
+      "source_id": "section:README.md:146",
       "target_id": "symbol:tests/test_graph.py:294:target"
     },
-    "section:README.md:191_links_to_file:docs/VALIDATION.md": {
+    "section:README.md:194_links_to_file:docs/VALIDATION.md": {
       "label": "links_to",
       "properties": {
-        "line": 212,
+        "line": 215,
         "path": "README.md",
         "text": "](docs/VALIDATION.md)"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "file:docs/VALIDATION.md"
     },
-    "section:README.md:191_mentions_symbol:action.yml:10:include": {
+    "section:README.md:194_mentions_symbol:action.yml:10:include": {
       "label": "mentions",
       "properties": {
-        "line": 197,
+        "line": 200,
         "match": "code",
         "path": "README.md",
         "target_line": 10,
         "target_path": "action.yml",
         "text": "include"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:action.yml:10:include"
     },
-    "section:README.md:191_mentions_symbol:action.yml:13:exclude": {
+    "section:README.md:194_mentions_symbol:action.yml:13:exclude": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
         "target_line": 13,
         "target_path": "action.yml",
         "text": "exclude"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:action.yml:13:exclude"
     },
-    "section:README.md:191_mentions_symbol:action.yml:16:max-target-files": {
+    "section:README.md:194_mentions_symbol:action.yml:16:max-target-files": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
         "target_line": 16,
         "target_path": "action.yml",
         "text": "max-target-files"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:action.yml:16:max-target-files"
     },
-    "section:README.md:191_mentions_symbol:action.yml:19:include-weak": {
+    "section:README.md:194_mentions_symbol:action.yml:19:include-weak": {
       "label": "mentions",
       "properties": {
-        "line": 197,
+        "line": 200,
         "match": "code",
         "path": "README.md",
         "target_line": 19,
         "target_path": "action.yml",
         "text": "include-weak"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:action.yml:19:include-weak"
     },
-    "section:README.md:191_mentions_symbol:k_graph/explore.py:117:target": {
+    "section:README.md:194_mentions_symbol:k_graph/explore.py:117:target": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
         "target_line": 117,
         "target_path": "k_graph/explore.py",
         "text": "target"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:k_graph/explore.py:117:target"
     },
-    "section:README.md:191_mentions_symbol:k_graph/explore.py:13:asset": {
+    "section:README.md:194_mentions_symbol:k_graph/explore.py:13:asset": {
       "label": "mentions",
       "properties": {
-        "line": 200,
+        "line": 203,
         "match": "code",
         "path": "README.md",
         "target_line": 13,
         "target_path": "k_graph/explore.py",
         "text": "asset"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:k_graph/explore.py:13:asset"
     },
-    "section:README.md:191_mentions_symbol:k_graph/explore.py:71:files": {
+    "section:README.md:194_mentions_symbol:k_graph/explore.py:71:files": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
         "target_line": 71,
         "target_path": "k_graph/explore.py",
         "text": "files"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:k_graph/explore.py:71:files"
     },
-    "section:README.md:191_mentions_symbol:tests/test_explore.py:73:target": {
+    "section:README.md:194_mentions_symbol:tests/test_explore.py:82:target": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
-        "target_line": 73,
+        "target_line": 82,
         "target_path": "tests/test_explore.py",
         "text": "target"
       },
-      "source_id": "section:README.md:191",
-      "target_id": "symbol:tests/test_explore.py:73:target"
+      "source_id": "section:README.md:194",
+      "target_id": "symbol:tests/test_explore.py:82:target"
     },
-    "section:README.md:191_mentions_symbol:tests/test_graph.py:294:target": {
+    "section:README.md:194_mentions_symbol:tests/test_graph.py:294:target": {
       "label": "mentions",
       "properties": {
-        "line": 199,
+        "line": 202,
         "match": "code",
         "path": "README.md",
         "target_line": 294,
         "target_path": "tests/test_graph.py",
         "text": "target"
       },
-      "source_id": "section:README.md:191",
+      "source_id": "section:README.md:194",
       "target_id": "symbol:tests/test_graph.py:294:target"
     },
     "section:README.md:1_mentions_file:.github/workflows/knowledge-graph.yml": {
@@ -5233,7 +5576,7 @@
     "section:README.md:63_mentions_symbol:k_graph/explore.py:125:node": {
       "label": "mentions",
       "properties": {
-        "line": 94,
+        "line": 97,
         "match": "code",
         "path": "README.md",
         "target_line": 125,
@@ -5246,7 +5589,7 @@
     "section:README.md:63_mentions_symbol:k_graph/explore.py:53:node_id": {
       "label": "mentions",
       "properties": {
-        "line": 94,
+        "line": 97,
         "match": "code",
         "path": "README.md",
         "target_line": 53,
@@ -5272,7 +5615,7 @@
     "section:README.md:63_mentions_symbol:k_graph/graph.py:192:match_kind": {
       "label": "mentions",
       "properties": {
-        "line": 84,
+        "line": 87,
         "match": "phrase",
         "path": "README.md",
         "target_line": 192,
@@ -5294,331 +5637,6 @@
       },
       "source_id": "section:README.md:63",
       "target_id": "symbol:tests/test_graph.py:136:mentions"
-    },
-    "section:README.md:97_mentions_file:.github/workflows/knowledge-graph.yml": {
-      "label": "mentions",
-      "properties": {
-        "line": 100,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 1,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "knowledge-graph"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "file:.github/workflows/knowledge-graph.yml"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials": {
-      "label": "mentions",
-      "properties": {
-        "line": 117,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 13,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "persist-credentials"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:16:python-version": {
-      "label": "mentions",
-      "properties": {
-        "line": 120,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 16,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "python-version"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:16:python-version"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found": {
-      "label": "mentions",
-      "properties": {
-        "line": 131,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 35,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "if-no-files-found"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch": {
-      "label": "mentions",
-      "properties": {
-        "line": 106,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 4,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "workflow_dispatch"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
-      "label": "mentions",
-      "properties": {
-        "line": 107,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 5,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "permissions"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
-      "label": "mentions",
-      "properties": {
-        "line": 108,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 6,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "contents"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:7:jobs": {
-      "label": "mentions",
-      "properties": {
-        "line": 109,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 7,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "jobs"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
-    },
-    "section:README.md:97_mentions_symbol:.github/workflows/knowledge-graph.yml:9:runs-on": {
-      "label": "mentions",
-      "properties": {
-        "line": 111,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 9,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "runs-on"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:10:include": {
-      "label": "mentions",
-      "properties": {
-        "line": 135,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 10,
-        "target_path": "action.yml",
-        "text": "include"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:10:include"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:13:exclude": {
-      "label": "mentions",
-      "properties": {
-        "line": 125,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 13,
-        "target_path": "action.yml",
-        "text": "exclude"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:13:exclude"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:16:max-target-files": {
-      "label": "mentions",
-      "properties": {
-        "line": 137,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 16,
-        "target_path": "action.yml",
-        "text": "max-target-files"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:16:max-target-files"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:19:include-weak": {
-      "label": "mentions",
-      "properties": {
-        "line": 137,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 19,
-        "target_path": "action.yml",
-        "text": "include-weak"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:19:include-weak"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:22:outputs": {
-      "label": "mentions",
-      "properties": {
-        "line": 130,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 22,
-        "target_path": "action.yml",
-        "text": "outputs"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:22:outputs"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:23:graph": {
-      "label": "mentions",
-      "properties": {
-        "line": 130,
-        "match": "qualified",
-        "path": "README.md",
-        "target_line": 23,
-        "target_path": "action.yml",
-        "text": "outputs.graph"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:23:graph"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:4:repository": {
-      "label": "mentions",
-      "properties": {
-        "line": 135,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 4,
-        "target_path": "action.yml",
-        "text": "repository"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:4:repository"
-    },
-    "section:README.md:97_mentions_symbol:action.yml:7:output": {
-      "label": "mentions",
-      "properties": {
-        "line": 124,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 7,
-        "target_path": "action.yml",
-        "text": "output"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:action.yml:7:output"
-    },
-    "section:README.md:97_mentions_symbol:k_graph/explore.py:117:target": {
-      "label": "mentions",
-      "properties": {
-        "line": 137,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 117,
-        "target_path": "k_graph/explore.py",
-        "text": "target"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:k_graph/explore.py:117:target"
-    },
-    "section:README.md:97_mentions_symbol:k_graph/explore.py:228:error": {
-      "label": "mentions",
-      "properties": {
-        "line": 131,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 228,
-        "target_path": "k_graph/explore.py",
-        "text": "error"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:k_graph/explore.py:228:error"
-    },
-    "section:README.md:97_mentions_symbol:k_graph/explore.py:70:repository": {
-      "label": "mentions",
-      "properties": {
-        "line": 135,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 70,
-        "target_path": "k_graph/explore.py",
-        "text": "repository"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:k_graph/explore.py:70:repository"
-    },
-    "section:README.md:97_mentions_symbol:k_graph/explore.py:71:files": {
-      "label": "mentions",
-      "properties": {
-        "line": 131,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 71,
-        "target_path": "k_graph/explore.py",
-        "text": "files"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:k_graph/explore.py:71:files"
-    },
-    "section:README.md:97_mentions_symbol:tests/test_explore.py:17:setUp": {
-      "label": "mentions",
-      "properties": {
-        "line": 118,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 17,
-        "target_path": "tests/test_explore.py",
-        "text": "setup"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:tests/test_explore.py:17:setUp"
-    },
-    "section:README.md:97_mentions_symbol:tests/test_explore.py:73:target": {
-      "label": "mentions",
-      "properties": {
-        "line": 137,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 73,
-        "target_path": "tests/test_explore.py",
-        "text": "target"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:tests/test_explore.py:73:target"
-    },
-    "section:README.md:97_mentions_symbol:tests/test_graph.py:19:setUp": {
-      "label": "mentions",
-      "properties": {
-        "line": 118,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 19,
-        "target_path": "tests/test_graph.py",
-        "text": "setup"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:tests/test_graph.py:19:setUp"
-    },
-    "section:README.md:97_mentions_symbol:tests/test_graph.py:294:target": {
-      "label": "mentions",
-      "properties": {
-        "line": 137,
-        "match": "code",
-        "path": "README.md",
-        "target_line": 294,
-        "target_path": "tests/test_graph.py",
-        "text": "target"
-      },
-      "source_id": "section:README.md:97",
-      "target_id": "symbol:tests/test_graph.py:294:target"
     },
     "section:README.md:9_mentions_file:.github/workflows/knowledge-graph.yml": {
       "label": "mentions",
@@ -5763,44 +5781,44 @@
       "source_id": "section:README.md:9",
       "target_id": "symbol:k_graph/explore.py:78:label"
     },
-    "section:README.md:9_mentions_symbol:tests/test_explore.py:73:source": {
+    "section:README.md:9_mentions_symbol:tests/test_explore.py:82:source": {
       "label": "mentions",
       "properties": {
         "line": 34,
         "match": "code",
         "path": "README.md",
-        "target_line": 73,
+        "target_line": 82,
         "target_path": "tests/test_explore.py",
         "text": "source"
       },
       "source_id": "section:README.md:9",
-      "target_id": "symbol:tests/test_explore.py:73:source"
+      "target_id": "symbol:tests/test_explore.py:82:source"
     },
-    "section:README.md:9_mentions_symbol:tests/test_explore.py:73:target": {
+    "section:README.md:9_mentions_symbol:tests/test_explore.py:82:target": {
       "label": "mentions",
       "properties": {
         "line": 24,
         "match": "code",
         "path": "README.md",
-        "target_line": 73,
+        "target_line": 82,
         "target_path": "tests/test_explore.py",
         "text": "target"
       },
       "source_id": "section:README.md:9",
-      "target_id": "symbol:tests/test_explore.py:73:target"
+      "target_id": "symbol:tests/test_explore.py:82:target"
     },
-    "section:README.md:9_mentions_symbol:tests/test_explore.py:74:label": {
+    "section:README.md:9_mentions_symbol:tests/test_explore.py:83:label": {
       "label": "mentions",
       "properties": {
         "line": 35,
         "match": "code",
         "path": "README.md",
-        "target_line": 74,
+        "target_line": 83,
         "target_path": "tests/test_explore.py",
         "text": "label"
       },
       "source_id": "section:README.md:9",
-      "target_id": "symbol:tests/test_explore.py:74:label"
+      "target_id": "symbol:tests/test_explore.py:83:label"
     },
     "section:README.md:9_mentions_symbol:tests/test_graph.py:136:mentions": {
       "label": "mentions",
@@ -6651,12 +6669,17 @@
     [
       "file:README.md",
       "contains",
-      "section:README.md:143"
+      "section:README.md:100"
     ],
     [
       "file:README.md",
       "contains",
-      "section:README.md:191"
+      "section:README.md:146"
+    ],
+    [
+      "file:README.md",
+      "contains",
+      "section:README.md:194"
     ],
     [
       "file:README.md",
@@ -6672,11 +6695,6 @@
       "file:README.md",
       "contains",
       "section:README.md:9"
-    ],
-    [
-      "file:README.md",
-      "contains",
-      "section:README.md:97"
     ],
     [
       "file:action.yml",
@@ -7516,52 +7534,57 @@
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:45:test_search_ranks_exact_names_first_and_filters_by_label"
+      "symbol:tests/test_explore.py:45:test_main_rejects_a_repository_that_is_not_a_directory"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:51:test_node_lists_edges_with_checked_evidence"
+      "symbol:tests/test_explore.py:54:test_search_ranks_exact_names_first_and_filters_by_label"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:61:test_source_is_limited_to_files_in_the_graph"
+      "symbol:tests/test_explore.py:60:test_node_lists_edges_with_checked_evidence"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:68:test_overview_ranks_by_references_and_filters_by_category"
+      "symbol:tests/test_explore.py:70:test_source_is_limited_to_files_in_the_graph"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:73:source"
+      "symbol:tests/test_explore.py:77:test_overview_ranks_by_references_and_filters_by_category"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:73:target"
+      "symbol:tests/test_explore.py:82:source"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:74:label"
+      "symbol:tests/test_explore.py:82:target"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:74:match"
+      "symbol:tests/test_explore.py:83:label"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:82:test_raw_serves_only_image_assets_in_the_graph"
+      "symbol:tests/test_explore.py:83:match"
     ],
     [
       "file:tests/test_explore.py",
       "contains",
-      "symbol:tests/test_explore.py:88:test_http_endpoints"
+      "symbol:tests/test_explore.py:91:test_raw_serves_only_image_assets_in_the_graph"
+    ],
+    [
+      "file:tests/test_explore.py",
+      "contains",
+      "symbol:tests/test_explore.py:97:test_http_endpoints"
     ],
     [
       "file:tests/test_graph.py",
@@ -7729,177 +7752,302 @@
       "file:.github/workflows/knowledge-graph.yml"
     ],
     [
-      "section:README.md:143",
+      "section:README.md:100",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:16:python-version"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    ],
+    [
+      "section:README.md:100",
       "mentions",
       "symbol:action.yml:10:include"
     ],
     [
-      "section:README.md:143",
-      "mentions",
-      "symbol:action.yml:16:max-target-files"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:action.yml:19:include-weak"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:117:target"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:118:match"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:13:asset"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:13:data_key"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:13:document"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:13:section"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:13:symbol"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:22:category"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:71:files"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:78:title"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:84:end_line"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/explore.py:84:start_line"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/graph.py:272:category"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/graph.py:272:end_line"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:k_graph/graph.py:272:start_line"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_explore.py:17:setUp"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_explore.py:73:target"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_explore.py:74:match"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_graph.py:136:mentions"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_graph.py:175:data_key"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_graph.py:19:setUp"
-    ],
-    [
-      "section:README.md:143",
-      "mentions",
-      "symbol:tests/test_graph.py:294:target"
-    ],
-    [
-      "section:README.md:191",
-      "links_to",
-      "file:docs/VALIDATION.md"
-    ],
-    [
-      "section:README.md:191",
-      "mentions",
-      "symbol:action.yml:10:include"
-    ],
-    [
-      "section:README.md:191",
+      "section:README.md:100",
       "mentions",
       "symbol:action.yml:13:exclude"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
       "mentions",
       "symbol:action.yml:16:max-target-files"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
       "mentions",
       "symbol:action.yml:19:include-weak"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
+      "mentions",
+      "symbol:action.yml:22:outputs"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:action.yml:23:graph"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "section:README.md:100",
       "mentions",
       "symbol:k_graph/explore.py:117:target"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
       "mentions",
-      "symbol:k_graph/explore.py:13:asset"
+      "symbol:k_graph/explore.py:228:error"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
+      "mentions",
+      "symbol:k_graph/explore.py:70:repository"
+    ],
+    [
+      "section:README.md:100",
       "mentions",
       "symbol:k_graph/explore.py:71:files"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
       "mentions",
-      "symbol:tests/test_explore.py:73:target"
+      "symbol:tests/test_explore.py:17:setUp"
     ],
     [
-      "section:README.md:191",
+      "section:README.md:100",
+      "mentions",
+      "symbol:tests/test_explore.py:82:target"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:tests/test_graph.py:19:setUp"
+    ],
+    [
+      "section:README.md:100",
+      "mentions",
+      "symbol:tests/test_graph.py:294:target"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:action.yml:10:include"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:action.yml:16:max-target-files"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:action.yml:19:include-weak"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:117:target"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:118:match"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:13:asset"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:13:data_key"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:13:document"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:13:section"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:13:symbol"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:22:category"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:71:files"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:78:title"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:84:end_line"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/explore.py:84:start_line"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/graph.py:272:category"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/graph.py:272:end_line"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:k_graph/graph.py:272:start_line"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_explore.py:17:setUp"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_explore.py:82:target"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_explore.py:83:match"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_graph.py:136:mentions"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_graph.py:175:data_key"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_graph.py:19:setUp"
+    ],
+    [
+      "section:README.md:146",
+      "mentions",
+      "symbol:tests/test_graph.py:294:target"
+    ],
+    [
+      "section:README.md:194",
+      "links_to",
+      "file:docs/VALIDATION.md"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:action.yml:10:include"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:action.yml:13:exclude"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:action.yml:16:max-target-files"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:action.yml:19:include-weak"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:k_graph/explore.py:117:target"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:k_graph/explore.py:13:asset"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:k_graph/explore.py:71:files"
+    ],
+    [
+      "section:README.md:194",
+      "mentions",
+      "symbol:tests/test_explore.py:82:target"
+    ],
+    [
+      "section:README.md:194",
       "mentions",
       "symbol:tests/test_graph.py:294:target"
     ],
@@ -8016,17 +8164,17 @@
     [
       "section:README.md:9",
       "mentions",
-      "symbol:tests/test_explore.py:73:source"
+      "symbol:tests/test_explore.py:82:source"
     ],
     [
       "section:README.md:9",
       "mentions",
-      "symbol:tests/test_explore.py:73:target"
+      "symbol:tests/test_explore.py:82:target"
     ],
     [
       "section:README.md:9",
       "mentions",
-      "symbol:tests/test_explore.py:74:label"
+      "symbol:tests/test_explore.py:83:label"
     ],
     [
       "section:README.md:9",
@@ -8035,131 +8183,6 @@
     ],
     [
       "section:README.md:9",
-      "mentions",
-      "symbol:tests/test_graph.py:294:target"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "file:.github/workflows/knowledge-graph.yml"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:16:python-version"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:35:if-no-files-found"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:10:include"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:13:exclude"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:16:max-target-files"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:19:include-weak"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:22:outputs"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:23:graph"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:4:repository"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:action.yml:7:output"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:k_graph/explore.py:117:target"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:k_graph/explore.py:228:error"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:k_graph/explore.py:70:repository"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:k_graph/explore.py:71:files"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:tests/test_explore.py:17:setUp"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:tests/test_explore.py:73:target"
-    ],
-    [
-      "section:README.md:97",
-      "mentions",
-      "symbol:tests/test_graph.py:19:setUp"
-    ],
-    [
-      "section:README.md:97",
       "mentions",
       "symbol:tests/test_graph.py:294:target"
     ],
