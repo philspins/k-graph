@@ -14,6 +14,10 @@ dependencies = [
 
 [project.scripts]
 k-graph = "k_graph.__main__:main"
+k-graph-explore = "k_graph.explore:main"
 
 [tool.setuptools.packages.find]
 include = ["k_graph*"]
+
+[tool.setuptools.package-data]
+k_graph = ["explorer.html", "static/*"]

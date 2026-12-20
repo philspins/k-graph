@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k-graph explorer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #2f5bd3; --hl: #fff4c2; --ok: #1f7a3f; --bad: #b3261e;
+    --doc: #2f5bd3; --code: #c0571a; --data: #7a3fb0; --asset: #2c8a5a;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #a09f98; --line: #33332f;
+      --accent: #8aa8ff; --hl: #2c2a1c; --ok: #6fcf8f; --bad: #ff8a80;
+      --doc: #8aa8ff; --code: #f0a26b; --data: #c79bf0; --asset: #6fcf9a;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); height: 45px; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  header h1 a { color: inherit; }
+  header .stats { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { display: grid; grid-template-columns: 320px minmax(0, 1fr) auto; height: calc(100vh - 45px); }
+  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+  .controls { padding: 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+  .controls input[type=search], .controls select { width: 100%; }
+  .cats { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cat { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px 2px 6px; cursor: pointer; user-select: none; }
+  .cat input { margin: 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #results { overflow: auto; flex: 1; }
+  #count { color: var(--muted); font-size: 12px; padding: 6px 12px; }
+  .result { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; padding: 8px 12px; cursor: pointer; font: inherit; }
+  .result:hover, .result.active { background: var(--bg); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .path { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+  .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid currentColor; margin-right: 6px; white-space: nowrap; }
+  .badge.doc { color: var(--doc); } .badge.code { color: var(--code); }
+  .badge.data { color: var(--data); } .badge.asset { color: var(--asset); }
+  #home { position: relative; overflow: hidden; min-width: 0; }
+  #graph { position: absolute; inset: 0; }
+  .toolbar { position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); max-width: calc(100% - 20px); }
+  .toolbar label { display: inline-flex; align-items: center; gap: 4px; }
+  .toolbar select { padding: 2px 4px; }
+  .legend { position: absolute; bottom: 10px; left: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  button.tool { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); padding: 2px 10px; cursor: pointer; }
+  #side { width: 340px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px; }
+  #side h2 { font-size: 16px; margin: 6px 0 2px; word-break: break-word; }
+  #side { position: relative; }
+  #side .close { position: absolute; top: 10px; right: 12px; width: auto; }
+  #side h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .conn { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; padding: 6px 2px; cursor: pointer; font: inherit; }
+  .conn:hover { background: var(--bg); }
+  .conn .ev { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-word; }
+  .conn.absent .t { opacity: .7; }
+  #detail { overflow: auto; padding: 16px 24px; min-width: 0; }
+  #detail h2 { margin: 4px 0; font-size: 20px; word-break: break-word; }
+  .empty { color: var(--muted); margin-top: 20vh; text-align: center; }
+  .row { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.2fr); gap: 20px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; min-width: 0; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .card img { max-width: 100%; max-height: 420px; display: block; margin: auto; }
+  svg { width: 100%; height: auto; display: block; }
+  svg .n { cursor: pointer; }
+  svg text { font-size: 10px; fill: var(--text); pointer-events: none; }
+  pre { margin: 0; font: 12px/1.5 var(--mono); overflow: auto; max-height: 360px; }
+  pre .ln { color: var(--muted); user-select: none; display: inline-block; width: 4.5em; text-align: right; padding-right: 1em; }
+  pre .hit { background: var(--hl); box-shadow: inset 3px 0 var(--accent); }
+  pre span.l { display: block; white-space: pre; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.ev { font-family: var(--mono); font-size: 12px; word-break: break-word; }
+  a, .link { color: var(--accent); cursor: pointer; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; text-align: left; }
+  a:hover, .link:hover { text-decoration: underline; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip { border: 1px solid var(--line); border-radius: 12px; padding: 1px 10px; font-size: 12px; cursor: pointer; background: var(--bg); color: var(--text); }
+  .chip.on { border-color: var(--accent); color: var(--accent); }
+  details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } aside { max-height: 45vh; } #home { height: 70vh; } #side { width: auto; } .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1><a href="#" title="Graph overview">k-graph explorer</a></h1><span class="stats" id="stats">Loading…</span></header>
+<main>
+  <aside>
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search names, titles, paths" autofocus>
+      <select id="label">
+        <option value="">All node types</option>
+        <option value="section">Document sections</option>
+        <option value="document">Documents</option>
+        <option value="symbol">Code symbols</option>
+        <option value="file">Code and data files</option>
+        <option value="data_key">Data keys</option>
+        <option value="asset">Artwork and assets</option>
+      </select>
+      <div class="cats" id="cats"></div>
+    </div>
+    <div id="count"></div>
+    <div id="results"></div>
+  </aside>
+  <section id="home">
+    <div id="graph"></div>
+    <div class="toolbar">
+      <label>Nodes <select id="limit"><option>100</option><option selected>300</option><option>600</option><option>1000</option><option>2000</option></select></label>
+      <label>Layout <select id="layout"><option value="" selected>Free</option><option value="lr">Layered: documents → targets</option></select></label>
+      <label title="File-to-section and file-to-symbol edges; these can form cycles, so they use the free layout"><input type="checkbox" id="contains"> Contains edges</label>
+      <button class="tool" id="fit">Fit</button>
+      <span class="muted" id="graph-count"></span>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section id="detail" hidden></section>
+  <aside id="side" hidden></aside>
+</main>
+<script src="/static/force-graph.min.js"></script>
+<script>
+"use strict";
+const $ = (sel) => document.querySelector(sel);
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) if (child != null) node.append(child);
+  return node;
+}
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const api = (path, params) => fetch(path + "?" + new URLSearchParams(params)).then((r) => r.ok ? r.json() : null);
+const CATEGORIES = { doc: "Docs", code: "Code", data: "Data", asset: "Assets" };
+const LABELS = { section: "section", document: "document", symbol: "symbol", data_key: "data key", file: "file", asset: "asset" };
+const badge = (n) => el("span", { class: "badge " + (n.category || "") }, LABELS[n.label] || n.label);
+const lineRange = (n) => !n.start_line ? "" : n.start_line === n.end_line ? `:${n.start_line}` : `:${n.start_line}-${n.end_line}`;
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
+let hasRepository = false;
+let activeKinds = null;
+const css = getComputedStyle(document.documentElement);
+const colorOf = (category) => css.getPropertyValue("--" + category).trim() || "#888";
+
+// Category filters shared by search and the graph.
+const active = new Set(Object.keys(CATEGORIES));
+for (const [key, name] of Object.entries(CATEGORIES)) {
+  const box = el("input", { type: "checkbox", checked: "", onchange: () => {
+    box.checked ? active.add(key) : active.delete(key);
+    search(); if (!location.hash) loadGraph();
+  } });
+  $("#cats").append(el("label", { class: "cat" }, box, el("span", { class: "dot", style: `background:${colorOf(key)}` }), name));
+  $("#legend").append(el("span", {}, el("span", { class: "dot", style: `background:${colorOf(key)}` }), " ", name));
+}
+$("#legend").append(el("span", {}, "Size = references · drag nodes · scroll to zoom · drag background to pan"));
+const categoryParam = () => [...active].join(",") || "none";
+
+api("/api/stats", {}).then((s) => {
+  hasRepository = s.repository;
+  const kinds = Object.entries(s.match_kinds).map(([k, v]) => `${v} ${k}`).join(", ");
+  const cats = Object.entries(CATEGORIES).map(([k, v]) => `${(s.categories[k] || 0).toLocaleString()} ${v.toLowerCase()}`).join(", ");
+  $("#stats").textContent = `${s.nodes.toLocaleString()} nodes (${cats}) · ${s.edges.toLocaleString()} edges · mentions: ${kinds}` +
+    (s.repository ? " · evidence checked against repository" : " · no repository: source and evidence checks unavailable");
+  search();
+});
+
+let timer;
+$("#q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 200); });
+$("#label").addEventListener("change", search);
+
+async function search() {
+  const data = await api("/api/search", { q: $("#q").value, label: $("#label").value, limit: 200, categories: categoryParam() });
+  const list = $("#results");
+  list.replaceChildren();
+  $("#count").textContent = `${data.total.toLocaleString()} match${data.total === 1 ? "" : "es"}` + (data.total > 200 ? " (first 200)" : "");
+  for (const n of data.results) {
+    list.append(el("button", { class: "result", "data-id": n.id, onclick: () => openFromList(n.id) },
+      el("div", {}, badge(n), n.title),
+      el("div", { class: "path" }, n.path + lineRange(n), ` · ${n.degree} references`)));
+  }
+  markActive();
+}
+
+function openFromList(id) {
+  // On the graph page, select the node there; elsewhere, open its detail page.
+  if (!location.hash && graphNodes.has(id)) selectNode(id, true);
+  else if (!location.hash) showSide(id);
+  else location.hash = encodeURIComponent(id);
+}
+
+function markActive() {
+  const id = decodeURIComponent(location.hash.slice(1)) || selectedId;
+  for (const b of document.querySelectorAll(".result")) b.classList.toggle("active", b.dataset.id === id);
+}
+
+// ---------- Graph overview ----------
+const NODE_SIZE = 1.3;
+let graph = null, graphNodes = new Map(), selectedId = null, highlight = new Set();
+const home = $("#home");
+
+function ensureGraph() {
+  if (graph) return graph;
+  graph = ForceGraph()($("#graph"))
+    .backgroundColor("rgba(0,0,0,0)")
+    .nodeId("id")
+    .nodeVal((n) => 1 + n.degree)
+    .nodeRelSize(NODE_SIZE)
+    .nodeColor((n) => (!highlight.size || highlight.has(n.id)) ? colorOf(n.category) : css.getPropertyValue("--line").trim())
+    .nodeLabel((n) => `<div style="font:12px system-ui;padding:2px 4px">${escapeHtml(n.title)}<br><span style="opacity:.7">${escapeHtml(n.label)} · ${n.degree} references<br>${escapeHtml(n.path)}</span></div>`)
+    .nodeCanvasObjectMode(() => "after")
+    .nodeCanvasObject((n, ctx, scale) => {
+      const big = n.degree >= labelThreshold;
+      if (!big && scale < 2.5 && n.id !== selectedId && !(highlight.size && highlight.has(n.id))) return;
+      const size = 11 / scale;
+      ctx.font = `${n.id === selectedId ? "bold " : ""}${size}px system-ui, sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.fillStyle = (!highlight.size || highlight.has(n.id)) ? css.getPropertyValue("--text").trim() : css.getPropertyValue("--muted").trim();
+      const r = Math.sqrt(1 + n.degree) * NODE_SIZE;
+      ctx.fillText(n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title, n.x, n.y + r + 1);
+    })
+    .linkColor((l) => {
+      const on = highlight.size && highlight.has(l.source.id ?? l.source) && highlight.has(l.target.id ?? l.target);
+      return on ? css.getPropertyValue("--accent").trim() : css.getPropertyValue("--line").trim();
+    })
+    .linkWidth((l) => highlight.size && highlight.has(l.source.id) && highlight.has(l.target.id) ? 1.5 : 0.6)
+    .linkDirectionalArrowLength(3)
+    .linkDirectionalArrowRelPos(1)
+    .dagLevelDistance(600)
+    .onDagError(() => {})
+    .onNodeClick((n) => selectNode(n.id, false))
+    .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; })
+    .onBackgroundClick(() => clearSelection())
+    .warmupTicks(120)
+    .cooldownTicks(200);
+  graph.d3Force("charge").strength(-70).distanceMax(500);
+  graph.d3Force("link").distance(35);
+  new ResizeObserver(() => graph.width(home.clientWidth).height(home.clientHeight)).observe(home);
+  return graph;
+}
+
+let labelThreshold = Infinity, loadToken = 0, fitted = false;
+async function loadGraph() {
+  const token = ++loadToken;
+  const contains = $("#contains").checked;
+  const data = await api("/api/overview", { categories: categoryParam(), limit: $("#limit").value, contains: contains ? 1 : 0 });
+  if (token !== loadToken || !data) return;
+  const g = ensureGraph();
+  graphNodes = new Map(data.nodes.map((n) => [n.id, n]));
+  const weights = data.nodes.map((n) => n.degree).sort((a, b) => b - a);
+  labelThreshold = weights[Math.min(24, weights.length - 1)] ?? Infinity;
+  $("#layout").disabled = contains;
+  g.dagMode(contains ? null : $("#layout").value || null);
+  fitted = false;
+  g.onEngineStop(() => { if (!fitted) { fitted = true; g.zoomToFit(400, 40); } });
+  g.graphData({ nodes: data.nodes, links: data.links });
+  setTimeout(() => { if (!fitted && token === loadToken) g.zoomToFit(0, 40); }, 300);
+  $("#graph-count").textContent = `${data.nodes.length} of ${data.total.toLocaleString()} nodes · ${data.links.length} edges`;
+  if (selectedId && !graphNodes.has(selectedId)) clearSelection();
+}
+for (const id of ["#limit", "#layout", "#contains"]) $(id).addEventListener("change", loadGraph);
+$("#fit").addEventListener("click", () => graph && graph.zoomToFit(400, 40));
+
+function selectNode(id, center) {
+  selectedId = id;
+  highlight = new Set([id]);
+  for (const l of graph.graphData().links) {
+    const s = l.source.id ?? l.source, t = l.target.id ?? l.target;
+    if (s === id) highlight.add(t);
+    if (t === id) highlight.add(s);
+  }
+  const n = graphNodes.get(id);
+  if (center && n && n.x !== undefined) { graph.centerAt(n.x, n.y, 600); graph.zoom(Math.max(graph.zoom(), 2.5), 600); }
+  refreshGraph();
+  showSide(id);
+  markActive();
+}
+function clearSelection() {
+  selectedId = null; highlight = new Set();
+  $("#side").hidden = true;
+  refreshGraph(); markActive();
+}
+function refreshGraph() {
+  if (!graph) return;
+  // Re-apply accessors so colours update without restarting the simulation.
+  graph.nodeColor(graph.nodeColor()).linkColor(graph.linkColor()).linkWidth(graph.linkWidth());
+}
+
+async function showSide(id) {
+  const node = await api("/api/node", { id });
+  const side = $("#side");
+  if (!node) return;
+  const groups = [
+    ["Mentions", node.outgoing.filter((e) => e.label === "mentions")],
+    ["Mentioned by", node.incoming.filter((e) => e.label === "mentions")],
+    ["Links to", node.outgoing.filter((e) => e.label === "links_to")],
+    ["Linked from", node.incoming.filter((e) => e.label === "links_to")],
+    ["Contained in", node.incoming.filter((e) => e.label === "contains")],
+    ["Contains", node.outgoing.filter((e) => e.label === "contains")],
+  ].filter(([, edges]) => edges.length);
+  side.replaceChildren(...[
+    el("button", { class: "tool close", onclick: clearSelection, title: "Close" }, "×"),
+    el("div", {}, badge(node)),
+    el("h2", {}, node.title),
+    el("div", { class: "path" }, node.path + lineRange(node)),
+    el("p", {}, el("a", { href: "#" + encodeURIComponent(id) }, "Open details and source →")),
+    groups.length ? null : el("p", { class: "muted" }, "No connections."),
+    groups.map(([name, edges]) => [
+      el("h4", {}, `${name} (${edges.length})`),
+      edges.slice(0, 200).map((e) => connection(e)),
+      edges.length > 200 ? el("p", { class: "muted" }, `${edges.length - 200} more on the details page.`) : null,
+    ])].flat(Infinity).filter((child) => child != null));
+  side.hidden = false;
+  side.scrollTop = 0;
+}
+
+function connection(e) {
+  const n = e.node, ev = e.evidence, inGraph = graphNodes.has(n.id);
+  const check = ev.verified === undefined ? "" : ev.verified ? " ✓" : " ✗ stale";
+  return el("button", { class: "conn" + (inGraph ? "" : " absent"), title: inGraph ? "Select in graph" : "Not in the current graph view: show its connections",
+    onclick: () => inGraph ? selectNode(n.id, true) : showSide(n.id) },
+    el("div", { class: "t" }, badge(n), n.title, inGraph ? null : el("span", { class: "muted" }, " (not shown)")),
+    ev.text ? el("div", { class: "ev" }, `“${ev.text}”${ev.match ? " · " + ev.match : ""} · ${ev.path}:${ev.line}${check}`) : null);
+}
+
+// ---------- Routing ----------
+window.addEventListener("hashchange", route);
+route();
+
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  home.hidden = !!id;
+  $("#detail").hidden = !id;
+  if (id) { $("#side").hidden = true; show(id); }
+  else { if (!graph) loadGraph(); else graph.resumeAnimation(); if (selectedId) $("#side").hidden = false; }
+  markActive();
+}
+
+// ---------- Node details ----------
+async function show(id) {
+  if (graph) graph.pauseAnimation();
+  const node = await api("/api/node", { id });
+  const detail = $("#detail");
+  if (!node) { detail.replaceChildren(el("p", { class: "empty" }, `No node ${id}`)); return; }
+  activeKinds = null;
+  const sourceCard = el("div", { class: "card" }, el("h3", {}, "Source"));
+  detail.replaceChildren(
+    el("div", {}, badge(node), el("span", { class: "path" }, node.path + lineRange(node))),
+    el("h2", {}, node.title),
+    el("div", { class: "row" },
+      el("div", { class: "card" }, el("h3", {}, "Neighbourhood"), neighbourhood(node)),
+      sourceCard),
+    edgeSections(node));
+  if (node.label === "asset") showAsset(sourceCard, node);
+  else showSource(sourceCard, node.path, node.start_line, node.end_line, node.properties.text);
+  detail.scrollTop = 0;
+}
+
+function showAsset(card, node) {
+  const kb = node.properties.bytes !== undefined ? ` · ${Math.ceil(node.properties.bytes / 1024).toLocaleString()} KB` : "";
+  const body = hasRepository && IMAGE.test(node.path)
+    ? el("img", { src: "/api/raw?" + new URLSearchParams({ path: node.path }), alt: node.title })
+    : el("p", { class: "muted" }, hasRepository ? "No preview for this file type." : "Start the explorer with --repository to preview artwork.");
+  card.replaceChildren(el("h3", {}, `Asset${kb}`), body);
+}
+
+async function showSource(card, path, start, end, fallback) {
+  const title = el("h3", {}, `Source · ${path}:${start}${end !== start ? "-" + end : ""}`);
+  let body;
+  const src = hasRepository && start > 0 ? await api("/api/source", { path, start, end }) : null;
+  if (src) {
+    body = el("pre", {}, src.lines.map((text, i) => {
+      const n = src.first + i;
+      return el("span", { class: "l" + (n >= start && n <= end ? " hit" : "") }, el("span", { class: "ln" }, String(n)), text);
+    }));
+  } else if (fallback) {
+    body = el("pre", {}, fallback.split("\n").map((text, i) => el("span", { class: "l" }, el("span", { class: "ln" }, String(start + i)), text)));
+  } else {
+    body = el("p", { class: "muted" }, hasRepository ? "Source unavailable." : "Start the explorer with --repository to show source lines.");
+  }
+  card.replaceChildren(title, body);
+  const hit = card.querySelector(".hit");
+  if (hit) body.scrollTop = Math.max(0, hit.offsetTop - body.offsetTop - 40);
+}
+
+function neighbourhood(node) {
+  const seen = new Map();
+  for (const e of [...node.outgoing, ...node.incoming]) {
+    if (!seen.has(e.node.id)) seen.set(e.node.id, { ...e.node, edge: e.label });
+  }
+  const priority = { mentions: 0, links_to: 1, contains: 2 };
+  const others = [...seen.values()].sort((a, b) => priority[a.edge] - priority[b.edge] || b.degree - a.degree).slice(0, 28);
+  const size = 420, c = size / 2, r = size / 2 - 95;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  const make = (tag, attrs) => {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  others.forEach((o, i) => {
+    const a = (2 * Math.PI * i) / Math.max(others.length, 1) - Math.PI / 2;
+    o.x = c + r * Math.cos(a); o.y = c + r * Math.sin(a);
+    o.lx = c + (r + 10) * Math.cos(a); o.ly = c + (r + 10) * Math.sin(a) + 3;
+    o.anchor = Math.cos(a) > 0.2 ? "start" : Math.cos(a) < -0.2 ? "end" : "middle";
+    if (o.anchor === "middle") o.ly += Math.sin(a) > 0 ? 8 : -4;
+    svg.append(make("line", { x1: c, y1: c, x2: o.x, y2: o.y, style: `stroke: var(--line); stroke-width: ${o.edge === "mentions" ? 1.6 : 1}` }));
+  });
+  for (const o of others) {
+    const g = make("g", { class: "n" });
+    g.addEventListener("click", () => (location.hash = encodeURIComponent(o.id)));
+    const title = make("title", {}); title.textContent = `${o.edge}: ${o.title} (${o.path})`;
+    g.append(title, make("circle", { cx: o.x, cy: o.y, r: 6, style: `fill: var(--${o.category})` }));
+    const t = make("text", { x: o.lx, y: o.ly, "text-anchor": o.anchor });
+    t.textContent = o.title.length > 16 ? o.title.slice(0, 15) + "…" : o.title;
+    g.append(t); svg.append(g);
+  }
+  svg.append(make("circle", { cx: c, cy: c, r: 10, style: `fill: var(--${node.category})` }));
+  const caption = el("p", { class: "muted" },
+    seen.size > others.length ? `Showing ${others.length} of ${seen.size} neighbours.` : `${seen.size} neighbours.`, " Click a node to open it.");
+  return el("div", {}, svg, caption);
+}
+
+function edgeSections(node) {
+  const groups = [
+    ["Mentions", node.outgoing.filter((e) => e.label === "mentions"), true],
+    ["Mentioned by", node.incoming.filter((e) => e.label === "mentions"), true],
+    ["Links to", node.outgoing.filter((e) => e.label === "links_to"), false],
+    ["Linked from", node.incoming.filter((e) => e.label === "links_to"), false],
+    ["Contains", node.outgoing.filter((e) => e.label === "contains"), false],
+    ["Contained in", node.incoming.filter((e) => e.label === "contains"), false],
+  ].filter(([, edges]) => edges.length);
+  const kinds = [...new Set(groups.flatMap(([, edges, m]) => m ? edges.map((e) => e.evidence.match) : []))];
+  const container = el("div", {});
+  if (kinds.length > 1) {
+    activeKinds = new Set(kinds);
+    container.append(el("div", { class: "chips" }, el("span", { class: "muted" }, "Match kinds:"),
+      kinds.map((k) => el("button", { class: "chip on", onclick: (ev) => {
+        activeKinds.has(k) ? activeKinds.delete(k) : activeKinds.add(k);
+        ev.target.classList.toggle("on");
+        for (const row of container.querySelectorAll("tr[data-kind]")) row.hidden = !activeKinds.has(row.dataset.kind);
+      } }, k))));
+  }
+  for (const [name, edges, isMention] of groups) {
+    const rows = edges.slice(0, 500).map((e) => edgeRow(e, isMention || e.label === "links_to"));
+    const table = el("table", {}, el("tr", {}, el("th", {}, "Node"), el("th", {}, isMention || name.startsWith("Link") ? "Evidence" : "")), rows);
+    container.append(el("details", { class: "card", open: "" },
+      el("summary", {}, `${name} (${edges.length}${edges.length > 500 ? ", first 500 shown" : ""})`), table));
+  }
+  return container;
+}
+
+function edgeRow(e, withEvidence) {
+  const n = e.node;
+  const nodeCell = el("td", {},
+    el("div", {}, badge(n), el("a", { href: "#" + encodeURIComponent(n.id) }, n.title)),
+    el("div", { class: "path" }, n.path + lineRange(n)));
+  if (!withEvidence) return el("tr", {}, nodeCell, el("td", {}));
+  const ev = e.evidence;
+  const check = ev.verified === undefined ? null :
+    el("span", { class: ev.verified ? "ok" : "bad", title: ev.verified ? "Text found at the cited line" : "Text not found at the cited line: graph is stale" }, ev.verified ? " ✓" : " ✗ stale");
+  const open = el("button", { class: "link", onclick: () => {
+    const card = document.querySelector("#detail .row .card:last-child");
+    showSource(card, ev.path, ev.line, ev.line);
+    card.scrollIntoView({ block: "nearest" });
+  } }, `${ev.path}:${ev.line}`);
+  const cell = el("td", { class: "ev" }, el("div", {}, `“${ev.text}”`, ev.match ? el("span", { class: "badge", style: "margin-left:6px" }, ev.match) : null, check), open);
+  return el("tr", ev.match ? { "data-kind": ev.match } : {}, nodeCell, cell);
+}
+</script>
+</body>
+</html>

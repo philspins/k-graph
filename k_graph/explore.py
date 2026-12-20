@@ -1,0 +1,265 @@
+"""A small local web app for exploring a k-graph knowledge graph."""
+
+import argparse
+import json
+import webbrowser
+from collections import Counter, defaultdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+LABEL_ORDER = {"section": 0, "symbol": 1, "data_key": 2, "document": 3, "file": 4, "asset": 5}
+CATEGORIES = ("doc", "code", "data", "asset")
+LABEL_CATEGORIES = {"section": "doc", "document": "doc", "symbol": "code", "data_key": "data", "asset": "asset"}
+DATA_SUFFIXES = (".json", ".yaml", ".yml", ".csv", ".toml")
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+          ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp"}
+STATIC = {"force-graph.min.js": "text/javascript; charset=utf-8"}
+
+
+def category(node):
+    """A node's category; graphs written before categories existed get one from label and path."""
+    props = node["properties"]
+    if "category" in props:
+        return props["category"]
+    if node["label"] in LABEL_CATEGORIES:
+        return LABEL_CATEGORIES[node["label"]]
+    path = props["path"].lower()
+    return "doc" if path.endswith((".md", ".markdown", ".txt", ".rst")) else \
+        "data" if path.endswith(DATA_SUFFIXES) else "code"
+
+
+class GraphIndex:
+    """Read-only lookups over a persisted SimplePropertyGraphStore JSON file."""
+
+    def __init__(self, graph_path, repository=None):
+        data = json.loads(Path(graph_path).read_text(encoding="utf-8"))
+        self.nodes = data.get("nodes", {})
+        self.edges = list(data.get("relations", {}).values())
+        self.repository = Path(repository).resolve() if repository else None
+        self.outgoing = defaultdict(list)
+        self.incoming = defaultdict(list)
+        for edge in self.edges:
+            self.outgoing[edge["source_id"]].append(edge)
+            self.incoming[edge["target_id"]].append(edge)
+        self.paths = {node["properties"]["path"] for node in self.nodes.values()}
+        self.weights = Counter()  # references: mentions and links, not contains
+        for edge in self.edges:
+            if edge["label"] != "contains":
+                self.weights[edge["source_id"]] += 1
+                self.weights[edge["target_id"]] += 1
+        self.categories = {node_id: category(node) for node_id, node in self.nodes.items()}
+        self._lines = {}
+
+    def stats(self):
+        mentions = [edge for edge in self.edges if edge["label"] == "mentions"]
+        return {
+            "nodes": len(self.nodes),
+            "edges": len(self.edges),
+            "node_labels": Counter(node["label"] for node in self.nodes.values()),
+            "categories": Counter(self.categories.values()),
+            "edge_labels": Counter(edge["label"] for edge in self.edges),
+            "match_kinds": Counter(edge["properties"].get("match", "unknown") for edge in mentions),
+            "repository": self.repository is not None,
+        }
+
+    def summary(self, node_id):
+        node = self.nodes.get(node_id)
+        if node is None:
+            return {"id": node_id, "label": "missing", "title": node_id, "path": ""}
+        props = node["properties"]
+        title = props.get("name") or props.get("title") or props["path"].rsplit("/", 1)[-1]
+        return {
+            "id": node_id, "label": node["label"], "category": self.categories[node_id],
+            "title": title, "path": props["path"],
+            "start_line": props["start_line"], "end_line": props["end_line"],
+            "degree": self._degree(node_id),
+        }
+
+    def search(self, query, label=None, limit=50, categories=None):
+        query = query.strip().lower()
+        results = []
+        for node_id, node in self.nodes.items():
+            if label and node["label"] != label:
+                continue
+            if categories and self.categories[node_id] not in categories:
+                continue
+            props = node["properties"]
+            name = (props.get("name") or props.get("title") or "").lower()
+            if query and query not in name and query not in props["path"].lower():
+                continue
+            rank = (0 if name == query else 1 if name.startswith(query) else 2 if query in name else 3)
+            results.append((rank, LABEL_ORDER.get(node["label"], 9), -self._degree(node_id), node_id))
+        results.sort()
+        return {"total": len(results), "results": [self.summary(r[-1]) for r in results[:limit]]}
+
+    def _degree(self, node_id):
+        """Mentions and links, the edges worth exploring; contains edges are not counted."""
+        return self.weights[node_id]
+
+    def overview(self, categories=CATEGORIES, limit=300, contains=False):
+        """The most-referenced nodes in the given categories, and the edges among them."""
+        chosen = sorted(
+            (node_id for node_id in self.nodes
+             if self.categories[node_id] in categories and (self.weights[node_id] or contains)),
+            key=lambda node_id: (-self.weights[node_id], node_id))[:limit]
+        selected = set(chosen)
+        links = [
+            {"source": edge["source_id"], "target": edge["target_id"], "label": edge["label"],
+             "match": edge["properties"].get("match")}
+            for node_id in chosen for edge in self.outgoing[node_id]
+            if edge["target_id"] in selected and (contains or edge["label"] != "contains")
+        ]
+        return {"nodes": [self.summary(node_id) for node_id in chosen], "links": links,
+                "total": sum(self.categories[n] in categories for n in self.nodes)}
+
+    def node(self, node_id):
+        node = self.nodes.get(node_id)
+        if node is None:
+            return None
+
+        def describe(edge, other):
+            evidence = dict(edge["properties"])
+            if edge["label"] in {"mentions", "links_to"} and self.repository:
+                evidence["verified"] = self._text_at(evidence["path"], evidence["line"], evidence["text"])
+            return {"label": edge["label"], "evidence": evidence, "node": self.summary(other)}
+
+        return {
+            **self.summary(node_id),
+            "properties": node["properties"],
+            "outgoing": [describe(edge, edge["target_id"]) for edge in self.outgoing[node_id]],
+            "incoming": [describe(edge, edge["source_id"]) for edge in self.incoming[node_id]],
+        }
+
+    def lines(self, path):
+        """Lines of a file in the graph, read from the repository; None if unavailable."""
+        if not self.repository or path not in self.paths:
+            return None
+        if path not in self._lines:
+            file = (self.repository / path).resolve()
+            try:
+                inside = file.is_relative_to(self.repository) and file.is_file()
+                self._lines[path] = file.read_text(encoding="utf-8").splitlines() if inside else None
+            except (OSError, UnicodeDecodeError):
+                self._lines[path] = None
+        return self._lines[path]
+
+    def raw(self, path):
+        """Bytes and media type of an image asset in the graph; None otherwise."""
+        media = IMAGES.get(Path(path).suffix.lower())
+        node = self.nodes.get(f"file:{quote(path, safe='/')}")
+        if not self.repository or media is None or node is None or node["label"] != "asset":
+            return None
+        file = (self.repository / path).resolve()
+        try:
+            if file.is_relative_to(self.repository) and file.is_file():
+                return file.read_bytes(), media
+        except OSError:
+            pass
+        return None
+
+    def source(self, path, start, end, context=3):
+        lines = self.lines(path)
+        if lines is None:
+            return None
+        first = max(1, start - context)
+        last = min(len(lines), max(end, start) + context, first + 400)
+        return {"path": path, "first": first, "start": start, "end": end,
+                "lines": lines[first - 1:last]}
+
+    def _text_at(self, path, line, text):
+        lines = self.lines(path)
+        if lines is None or not 1 <= line <= len(lines):
+            return False
+        return text in "\n".join(lines[line - 1:line + text.count("\n")])
+
+
+def make_handler(index):
+    page = files("k_graph").joinpath("explorer.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, status, body, content_type="application/json; charset=utf-8", policy=None):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", policy or (
+                "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'"))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            url = urlparse(self.path)
+            query = {key: values[0] for key, values in parse_qs(url.query).items()}
+            try:
+                if url.path == "/":
+                    return self.send(200, page, "text/html; charset=utf-8")
+                if url.path == "/api/stats":
+                    return self.send(200, index.stats())
+                if url.path.startswith("/static/") and url.path[8:] in STATIC:
+                    body = files("k_graph").joinpath("static", url.path[8:]).read_bytes()
+                    return self.send(200, body, STATIC[url.path[8:]])
+                categories = set(filter(None, query.get("categories", "").split(","))) or set(CATEGORIES)
+                if url.path == "/api/search":
+                    limit = min(int(query.get("limit", 50)), 500)
+                    return self.send(200, index.search(query.get("q", ""), query.get("label"), limit,
+                                                       categories))
+                if url.path == "/api/overview":
+                    limit = min(int(query.get("limit", 300)), 5000)
+                    return self.send(200, index.overview(categories, limit, query.get("contains") == "1"))
+                if url.path == "/api/node":
+                    result = index.node(query.get("id", ""))
+                    return self.send(200, result) if result else self.send(404, {"error": "no such node"})
+                if url.path == "/api/raw":
+                    result = index.raw(query.get("path", ""))
+                    if result is None:
+                        return self.send(404, {"error": "not an image asset in the graph"})
+                    # Sandboxed, so an SVG opened directly cannot run script in this origin.
+                    return self.send(200, result[0], result[1], policy="sandbox; default-src 'none'; style-src 'unsafe-inline'")
+                if url.path == "/api/source":
+                    start = int(query.get("start", 1))
+                    result = index.source(query.get("path", ""), start, int(query.get("end", start)))
+                    return self.send(200, result) if result else self.send(404, {"error": "source unavailable"})
+            except ValueError:
+                return self.send(400, {"error": "bad request"})
+            return self.send(404, {"error": "not found"})
+
+    return Handler
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Explore a k-graph knowledge graph in a browser.")
+    parser.add_argument("graph", type=Path, help="Graph JSON written by k-graph")
+    parser.add_argument("--repository", type=Path,
+                        help="Repository the graph was built from, to show source lines and check evidence")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        index = GraphIndex(args.graph, args.repository)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"k-graph-explore: {error}\n")
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(index))
+    url = f"http://{args.host}:{server.server_address[1]}/"
+    print(f"Exploring {len(index.nodes)} nodes and {len(index.edges)} edges at {url} (Ctrl+C to stop)")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
