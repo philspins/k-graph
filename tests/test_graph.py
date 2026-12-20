@@ -110,6 +110,16 @@ class GraphTests(unittest.TestCase):
         self.assertFalse(any(edge.label == "mentions" and target.id == "symbol:data/config.json:1:name"
                              for _, edge, target in triplets))
 
+    def test_quoted_filenames_and_empty_files_have_valid_nodes(self):
+        (self.root / "src" / 'quoted"file.py').write_text("def quoted_function():\n    pass\n", encoding="utf-8")
+        (self.root / "docs" / "empty.md").write_text("", encoding="utf-8")
+        graph = build_graph(self.root)
+        self.assertIn("file:src/quoted%22file.py", graph.graph.nodes)
+        self.assertIn("symbol:src/quoted%22file.py:1:quoted_function", graph.graph.nodes)
+        self.assertTrue(all(node.properties.get("path") for node in graph.graph.nodes.values()))
+        empty = graph.graph.nodes["file:docs/empty.md"].properties
+        self.assertEqual((empty["start_line"], empty["end_line"]), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

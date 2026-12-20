@@ -4,7 +4,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 from llama_index.core.graph_stores.types import EntityNode, Relation
@@ -124,12 +124,14 @@ def build_graph(root, output=None):
         if "\0" in text:
             continue
         relative = path.relative_to(root).as_posix()
+        identifier = quote(relative, safe="/")
         suffix = path.suffix.lower()
-        file_id = f"file:{relative}"
-        add_node(file_id, "file", relative, 1, max(1, len(text.splitlines())))
+        file_id = f"file:{identifier}"
+        line_count = len(text.splitlines())
+        add_node(file_id, "file", relative, 1 if line_count else 0, line_count)
         if suffix in DOCUMENTS:
             for title, start, end, content in sections(text):
-                section_id = f"section:{relative}:{start}"
+                section_id = f"section:{identifier}:{start}"
                 add_node(section_id, "section", relative, start, end, title=title, text=content)
                 add_edge(file_id, section_id, "contains")
                 documents.append((section_id, relative, start, content))
@@ -138,7 +140,7 @@ def build_graph(root, output=None):
             language = LANGUAGES.get(suffix)
             if language:
                 for name, start, end in symbols(text, language):
-                    symbol_id = f"symbol:{relative}:{start}:{name}"
+                    symbol_id = f"symbol:{identifier}:{start}:{name}"
                     add_node(symbol_id, "data_key" if suffix in DATA else "symbol",
                              relative, start, end, name=name)
                     add_edge(file_id, symbol_id, "contains")
@@ -158,7 +160,7 @@ def build_graph(root, output=None):
             resolved = (root / doc_path).parent.joinpath(link).resolve()
             if not resolved.is_relative_to(root):
                 continue
-            target_id = f"file:{resolved.relative_to(root).as_posix()}"
+            target_id = f"file:{quote(resolved.relative_to(root).as_posix(), safe='/')}"
             if any(node.id == target_id for node in nodes):
                 add_edge(section_id, target_id, "links_to", path=doc_path,
                          line=start + content[:match.start()].count("\n"), text=match.group())

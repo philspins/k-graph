@@ -71,7 +71,8 @@ Markdown, text, and reStructuredText files are split at Markdown headings into
 sections. Tree-sitter extracts named declarations from Python, JavaScript,
 TypeScript, C#, GDScript, Java, Go, Rust, C, and C++, and keys from JSON and YAML.
 CSV and TOML are included as files. All supported files have file nodes.
-Nodes record a repository-relative path and 1-based line range. `contains` edges
+Nodes record a repository-relative path and 1-based line range (0–0 for an
+empty file); paths in node IDs are URL-encoded. `contains` edges
 associate files with sections and extracted symbols/keys. `links_to` records
 local Markdown links to supported files. `mentions` records a case-insensitive
 name match between a document section and a file stem, symbol, or data key,
