@@ -39,7 +39,7 @@
       "name": "file:docs/HANDOFF.md",
       "properties": {
         "category": "doc",
-        "end_line": 56,
+        "end_line": 64,
         "path": "docs/HANDOFF.md",
         "start_line": 1
       }
@@ -50,7 +50,7 @@
       "name": "file:docs/VALIDATION.md",
       "properties": {
         "category": "doc",
-        "end_line": 123,
+        "end_line": 124,
         "path": "docs/VALIDATION.md",
         "start_line": 1
       }
@@ -243,8 +243,8 @@
         "end_line": 40,
         "path": "docs/HANDOFF.md",
         "start_line": 17,
-        "text": "## Task 1: validate against the game repository: done, one step open\n\nDone:\n\n- Inventoried the repository's formats and compared them with the supported parsers.\n- Generated the graph from a fixed commit and verified it. Hand-checked rule sections that\n  link to the C# classes and enum members implementing them, at both ends.\n- Fixed what the real repository exposed: run time (did not finish in 10 minutes, now\n  about 13 seconds), noise from lone prose words and repeated data keys, matches inside\n  link destinations, missing C# declaration kinds, headings in code fences, YAML line\n  ranges past the end of file, and unlinked `Class.Member` references. Each fix has a\n  regression test using small generic fixtures, not game content.\n- Added `--verify` and made the action run it, so stale or unverifiable edges fail.\n- Ran the action's shell step locally against the checkout.\n\nOpen:\n\n- **Add the workflow to the game repository.** The README workflow follows the game\n  repository's conventions (manual trigger while its CI budget is empty, no LFS). It needs\n  these changes pushed to `philspins/k-graph`, reviewed, and pinned by commit SHA. The\n  game repository's working copy was being changed by another session during this work,\n  so the workflow should be added on its own branch. Then run it once from the Actions tab\n  and download the artifact to confirm it reloads.\n",
-        "title": "Task 1: validate against the game repository: done, one step open"
+        "text": "## Task 1: validate against the game repository: done\n\nDone:\n\n- Inventoried the repository's formats and compared them with the supported parsers.\n- Generated the graph from a fixed commit and verified it. Hand-checked rule sections that\n  link to the C# classes and enum members implementing them, at both ends.\n- Fixed what the real repository exposed: run time (did not finish in 10 minutes, now\n  about 13 seconds), noise from lone prose words and repeated data keys, matches inside\n  link destinations, missing C# declaration kinds, headings in code fences, YAML line\n  ranges past the end of file, and unlinked `Class.Member` references. Each fix has a\n  regression test using small generic fixtures, not game content.\n- Added `--verify` and made the action run it, so stale or unverifiable edges fail.\n- Ran the action's shell step locally against the checkout.\n\n- Added k-graph to the game repository's local CI script instead of a GitHub workflow,\n  because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).\n  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `7107346` into a cached\n  venv, writes `TestResults/knowledge-graph.json`, verifies it and prints the explorer\n  command; `--no-graph` skips it. It passed there with the game's own tests.\n\nTo update the game repository to a newer k-graph, change `k_graph_sha` in that script\nafter reviewing the new commit's dependencies and network access.\n",
+        "title": "Task 1: validate against the game repository: done"
       }
     },
     "section:docs/HANDOFF.md:3": {
@@ -266,22 +266,35 @@
       "name": "section:docs/HANDOFF.md:41",
       "properties": {
         "category": "doc",
-        "end_line": 49,
+        "end_line": 48,
         "path": "docs/HANDOFF.md",
         "start_line": 41,
+        "text": "## CI\n\nGitHub Actions workflows are disabled in this repository and in the game repository\n(2026-12-20) because the Actions budget is used up. Run `python -m unittest discover -s tests`\nlocally before pushing. Re-enable with `gh workflow enable \"Knowledge graph\"` when the\nbudget allows. The README's workflow example still works for repositories with Actions\nminutes available.\n",
+        "title": "CI"
+      }
+    },
+    "section:docs/HANDOFF.md:49": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:49",
+      "properties": {
+        "category": "doc",
+        "end_line": 57,
+        "path": "docs/HANDOFF.md",
+        "start_line": 49,
         "text": "## Task 2: AI Counsel design review: open\n\nThe Counsel was run locally three times with the only available model (a small reasoning\nmodel on CPU, local Ollama only, nothing sent off the machine) and produced no usable\nreview. See [VALIDATION.md](VALIDATION.md#task-2-ai-counsel-design-review-attempted-not-completed).\nBefore retrying, the owner needs to authorize a stronger local model or cloud providers.\nThen submit the design brief, record the mode and findings, and validate each actionable\nfinding against the code with tests, as the original task describes.\n",
         "title": "Task 2: AI Counsel design review: open"
       }
     },
-    "section:docs/HANDOFF.md:50": {
+    "section:docs/HANDOFF.md:58": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/HANDOFF.md:50",
+      "name": "section:docs/HANDOFF.md:58",
       "properties": {
         "category": "doc",
-        "end_line": 56,
+        "end_line": 64,
         "path": "docs/HANDOFF.md",
-        "start_line": 50,
+        "start_line": 58,
         "text": "## Explorer\n\n`k-graph-explore graph.json --repository <repo>` serves a local, read-only web app: a\nforce-directed overview of the most-referenced nodes (drag, pan, zoom, category filters,\na connections pane), and detail pages with evidence checks, source lines and artwork\npreviews. It uses a vendored copy of force-graph 1.52.1 (MIT, `k_graph/static/`) taken from\nthe npm registry tarball.",
         "title": "Explorer"
       }
@@ -370,10 +383,10 @@
       "name": "section:docs/VALIDATION.md:79",
       "properties": {
         "category": "doc",
-        "end_line": 86,
+        "end_line": 87,
         "path": "docs/VALIDATION.md",
         "start_line": 79,
-        "text": "### Game repository workflow\n\nThe workflow in the [README](../README.md#github-actions) follows the game repository's\nconventions: manual trigger (its CI budget is currently empty), `lfs: false` to avoid\nfetching about 600 MB of art, `contents: read`, `persist-credentials: false`, the graph\nwritten outside the checkout and uploaded as an artifact. It must be pinned to a pushed,\nreviewed k-graph commit SHA before it is added to the game repository.\n",
+        "text": "### Game repository workflow\n\nA GitHub workflow was drafted and reviewed, then replaced at the owner's request by a\nstep in the game repository's local CI script, because the owner's Actions budget is used\nup. The script installs k-graph pinned to a reviewed commit, generates and verifies the\ngraph, and passed alongside the game's own tests (54,418 nodes, every edge verified).\nThe workflow example in the [README](../README.md#github-actions) remains for repositories\nwith Actions minutes available.\n",
         "title": "Game repository workflow"
       }
     },
@@ -390,28 +403,28 @@
         "title": "Task 1: board game repository"
       }
     },
-    "section:docs/VALIDATION.md:87": {
+    "section:docs/VALIDATION.md:88": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/VALIDATION.md:87",
+      "name": "section:docs/VALIDATION.md:88",
       "properties": {
         "category": "doc",
-        "end_line": 96,
+        "end_line": 97,
         "path": "docs/VALIDATION.md",
-        "start_line": 87,
+        "start_line": 88,
         "text": "### Explorer\n\n`k-graph-explore` was run against the game graph and driven in headless Chrome over the\nDevTools protocol: the overview graph loads the 300 most-referenced nodes, clicking a node\nopens its connections in the right-hand pane, dragging moves and pins a node, the mouse\nwheel zooms, category filters reload the graph, and an artwork node's detail page shows\nthe image and the 56 scenario sections that link to it. Evidence ticks (\u2713) were checked\nagainst the repository. Loading the 60 MB graph takes under a second; searches take under\n0.1 s.\n",
         "title": "Explorer"
       }
     },
-    "section:docs/VALIDATION.md:97": {
+    "section:docs/VALIDATION.md:98": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/VALIDATION.md:97",
+      "name": "section:docs/VALIDATION.md:98",
       "properties": {
         "category": "doc",
-        "end_line": 123,
+        "end_line": 124,
         "path": "docs/VALIDATION.md",
-        "start_line": 97,
+        "start_line": 98,
         "text": "## Task 2: AI Counsel design review: attempted, not completed\n\nNo review was obtained, so no Counsel findings are recorded or acted on.\n\n- **Setup.** The AI Counsel v0.16.1 backend ran from a local checkout, bound to\n  `127.0.0.1`, with only the local Ollama provider enabled (OpenRouter and every cloud\n  provider off, no web search). Nothing was sent off the machine and nothing was billed.\n  The brief described k-graph's design and gave aggregate validation numbers only; no game\n  repository content was submitted.\n- **Mode.** Advisor debate (skeptic, risk assessor, analyst and pragmatist personas; three\n  rounds), chosen because the questions are design trade-offs.\n- **Model.** The only local model was a 4-billion-parameter reasoning model running on CPU.\n- **Attempt 1.** Round 1 returned empty positions: each advisor spent its whole 4,096-token\n  context on hidden reasoning. The run then failed with a timeout in the step between\n  rounds.\n- **Attempt 2.** Larger request timeouts, same model. Same empty output; stopped.\n- **Attempt 3.** A local model variant with a 16,384-token context (it answered a short test\n  prompt after about six minutes), three personas. After about 40 minutes no round-1\n  position had completed, because every request timed out; stopped.\n- **Cleanup.** The Counsel's generated `data/` directory (settings and conversations) and\n  the temporary Ollama model variant were removed. No tracked files in the Counsel\n  checkout were changed.\n\nTo complete this task, the project owner needs to choose either a stronger local model\n(ideally on a GPU), or cloud providers in the Counsel, authorizing the cost and the\ntransmission of the design brief. The brief used for these attempts, [counsel-brief.md](counsel-brief.md), is ready to\nresubmit; update its numbers if the design changes first.",
         "title": "Task 2: AI Counsel design review: attempted, not completed"
       }
@@ -3515,11 +3528,17 @@
       "source_id": "file:docs/HANDOFF.md",
       "target_id": "section:docs/HANDOFF.md:41"
     },
-    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:50": {
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:49": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/HANDOFF.md",
-      "target_id": "section:docs/HANDOFF.md:50"
+      "target_id": "section:docs/HANDOFF.md:49"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:58": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:58"
     },
     "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:1": {
       "label": "contains",
@@ -3569,17 +3588,17 @@
       "source_id": "file:docs/VALIDATION.md",
       "target_id": "section:docs/VALIDATION.md:8"
     },
-    "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:87": {
+    "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:88": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/VALIDATION.md",
-      "target_id": "section:docs/VALIDATION.md:87"
+      "target_id": "section:docs/VALIDATION.md:88"
     },
-    "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:97": {
+    "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:98": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/VALIDATION.md",
-      "target_id": "section:docs/VALIDATION.md:97"
+      "target_id": "section:docs/VALIDATION.md:98"
     },
     "file:docs/counsel-brief.md_contains_section:docs/counsel-brief.md:1": {
       "label": "contains",
@@ -5470,6 +5489,19 @@
       "source_id": "section:README.md:9",
       "target_id": "symbol:tests/test_graph.py:263:target"
     },
+    "section:docs/HANDOFF.md:17_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge-graph"
+      },
+      "source_id": "section:docs/HANDOFF.md:17",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
     "section:docs/HANDOFF.md:3_links_to_file:docs/VALIDATION.md": {
       "label": "links_to",
       "properties": {
@@ -5506,53 +5538,66 @@
       "source_id": "section:docs/HANDOFF.md:3",
       "target_id": "symbol:tests/test_graph.py:136:mentions"
     },
-    "section:docs/HANDOFF.md:41_links_to_file:docs/VALIDATION.md": {
-      "label": "links_to",
+    "section:docs/HANDOFF.md:41_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
       "properties": {
         "line": 45,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "Knowledge graph"
+      },
+      "source_id": "section:docs/HANDOFF.md:41",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:docs/HANDOFF.md:49_links_to_file:docs/VALIDATION.md": {
+      "label": "links_to",
+      "properties": {
+        "line": 53,
         "path": "docs/HANDOFF.md",
         "text": "](VALIDATION.md#task-2-ai-counsel-design-review-attempted-not-completed)"
       },
-      "source_id": "section:docs/HANDOFF.md:41",
+      "source_id": "section:docs/HANDOFF.md:49",
       "target_id": "file:docs/VALIDATION.md"
     },
-    "section:docs/HANDOFF.md:50_mentions_file:k_graph/explore.py": {
+    "section:docs/HANDOFF.md:58_mentions_file:k_graph/explore.py": {
       "label": "mentions",
       "properties": {
-        "line": 52,
+        "line": 60,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": "k_graph/explore.py",
         "text": "explore"
       },
-      "source_id": "section:docs/HANDOFF.md:50",
+      "source_id": "section:docs/HANDOFF.md:58",
       "target_id": "file:k_graph/explore.py"
     },
-    "section:docs/HANDOFF.md:50_mentions_symbol:action.yml:4:repository": {
+    "section:docs/HANDOFF.md:58_mentions_symbol:action.yml:4:repository": {
       "label": "mentions",
       "properties": {
-        "line": 52,
+        "line": 60,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 4,
         "target_path": "action.yml",
         "text": "repository"
       },
-      "source_id": "section:docs/HANDOFF.md:50",
+      "source_id": "section:docs/HANDOFF.md:58",
       "target_id": "symbol:action.yml:4:repository"
     },
-    "section:docs/HANDOFF.md:50_mentions_symbol:k_graph/explore.py:64:repository": {
+    "section:docs/HANDOFF.md:58_mentions_symbol:k_graph/explore.py:64:repository": {
       "label": "mentions",
       "properties": {
-        "line": 52,
+        "line": 60,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 64,
         "target_path": "k_graph/explore.py",
         "text": "repository"
       },
-      "source_id": "section:docs/HANDOFF.md:50",
+      "source_id": "section:docs/HANDOFF.md:58",
       "target_id": "symbol:k_graph/explore.py:64:repository"
     },
     "section:docs/VALIDATION.md:10_mentions_symbol:.github/workflows/knowledge-graph.yml:32:exclude": {
@@ -5935,60 +5980,34 @@
     "section:docs/VALIDATION.md:79_links_to_file:README.md": {
       "label": "links_to",
       "properties": {
-        "line": 81,
+        "line": 85,
         "path": "docs/VALIDATION.md",
         "text": "](../README.md#github-actions)"
       },
       "source_id": "section:docs/VALIDATION.md:79",
       "target_id": "file:README.md"
     },
-    "section:docs/VALIDATION.md:79_mentions_symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials": {
+    "section:docs/VALIDATION.md:88_mentions_file:k_graph/explore.py": {
       "label": "mentions",
       "properties": {
-        "line": 83,
-        "match": "code",
-        "path": "docs/VALIDATION.md",
-        "target_line": 13,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "persist-credentials"
-      },
-      "source_id": "section:docs/VALIDATION.md:79",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
-    },
-    "section:docs/VALIDATION.md:79_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
-      "label": "mentions",
-      "properties": {
-        "line": 83,
-        "match": "code",
-        "path": "docs/VALIDATION.md",
-        "target_line": 6,
-        "target_path": ".github/workflows/knowledge-graph.yml",
-        "text": "contents"
-      },
-      "source_id": "section:docs/VALIDATION.md:79",
-      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
-    },
-    "section:docs/VALIDATION.md:87_mentions_file:k_graph/explore.py": {
-      "label": "mentions",
-      "properties": {
-        "line": 89,
+        "line": 90,
         "match": "code",
         "path": "docs/VALIDATION.md",
         "target_line": 1,
         "target_path": "k_graph/explore.py",
         "text": "explore"
       },
-      "source_id": "section:docs/VALIDATION.md:87",
+      "source_id": "section:docs/VALIDATION.md:88",
       "target_id": "file:k_graph/explore.py"
     },
-    "section:docs/VALIDATION.md:97_links_to_file:docs/counsel-brief.md": {
+    "section:docs/VALIDATION.md:98_links_to_file:docs/counsel-brief.md": {
       "label": "links_to",
       "properties": {
-        "line": 122,
+        "line": 123,
         "path": "docs/VALIDATION.md",
         "text": "](counsel-brief.md)"
       },
-      "source_id": "section:docs/VALIDATION.md:97",
+      "source_id": "section:docs/VALIDATION.md:98",
       "target_id": "file:docs/counsel-brief.md"
     },
     "section:docs/counsel-brief.md:1_mentions_file:.github/workflows/knowledge-graph.yml": {
@@ -6533,7 +6552,12 @@
     [
       "file:docs/HANDOFF.md",
       "contains",
-      "section:docs/HANDOFF.md:50"
+      "section:docs/HANDOFF.md:49"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:58"
     ],
     [
       "file:docs/VALIDATION.md",
@@ -6578,12 +6602,12 @@
     [
       "file:docs/VALIDATION.md",
       "contains",
-      "section:docs/VALIDATION.md:87"
+      "section:docs/VALIDATION.md:88"
     ],
     [
       "file:docs/VALIDATION.md",
       "contains",
-      "section:docs/VALIDATION.md:97"
+      "section:docs/VALIDATION.md:98"
     ],
     [
       "file:docs/counsel-brief.md",
@@ -7696,6 +7720,11 @@
       "symbol:tests/test_graph.py:263:target"
     ],
     [
+      "section:docs/HANDOFF.md:17",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
       "section:docs/HANDOFF.md:3",
       "links_to",
       "file:docs/VALIDATION.md"
@@ -7712,21 +7741,26 @@
     ],
     [
       "section:docs/HANDOFF.md:41",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:docs/HANDOFF.md:49",
       "links_to",
       "file:docs/VALIDATION.md"
     ],
     [
-      "section:docs/HANDOFF.md:50",
+      "section:docs/HANDOFF.md:58",
       "mentions",
       "file:k_graph/explore.py"
     ],
     [
-      "section:docs/HANDOFF.md:50",
+      "section:docs/HANDOFF.md:58",
       "mentions",
       "symbol:action.yml:4:repository"
     ],
     [
-      "section:docs/HANDOFF.md:50",
+      "section:docs/HANDOFF.md:58",
       "mentions",
       "symbol:k_graph/explore.py:64:repository"
     ],
@@ -7881,22 +7915,12 @@
       "file:README.md"
     ],
     [
-      "section:docs/VALIDATION.md:79",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:13:persist-credentials"
-    ],
-    [
-      "section:docs/VALIDATION.md:79",
-      "mentions",
-      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
-    ],
-    [
-      "section:docs/VALIDATION.md:87",
+      "section:docs/VALIDATION.md:88",
       "mentions",
       "file:k_graph/explore.py"
     ],
     [
-      "section:docs/VALIDATION.md:97",
+      "section:docs/VALIDATION.md:98",
       "links_to",
       "file:docs/counsel-brief.md"
     ],

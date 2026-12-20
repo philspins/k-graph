@@ -78,11 +78,12 @@ reported to the project owner.
 
 ### Game repository workflow
 
-The workflow in the [README](../README.md#github-actions) follows the game repository's
-conventions: manual trigger (its CI budget is currently empty), `lfs: false` to avoid
-fetching about 600 MB of art, `contents: read`, `persist-credentials: false`, the graph
-written outside the checkout and uploaded as an artifact. It must be pinned to a pushed,
-reviewed k-graph commit SHA before it is added to the game repository.
+A GitHub workflow was drafted and reviewed, then replaced at the owner's request by a
+step in the game repository's local CI script, because the owner's Actions budget is used
+up. The script installs k-graph pinned to a reviewed commit, generates and verifies the
+graph, and passed alongside the game's own tests (54,418 nodes, every edge verified).
+The workflow example in the [README](../README.md#github-actions) remains for repositories
+with Actions minutes available.
 
 ### Explorer
 

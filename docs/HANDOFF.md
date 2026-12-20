@@ -14,7 +14,7 @@ design review with [The AI Counsel](https://github.com/jacob-bd/the-ai-counsel).
 now been run from local checkouts. Results are in [VALIDATION.md](VALIDATION.md). The game
 repository is private and this one is public, so neither file contains game content.
 
-## Task 1: validate against the game repository: done, one step open
+## Task 1: validate against the game repository: done
 
 Done:
 
@@ -29,14 +29,22 @@ Done:
 - Added `--verify` and made the action run it, so stale or unverifiable edges fail.
 - Ran the action's shell step locally against the checkout.
 
-Open:
+- Added k-graph to the game repository's local CI script instead of a GitHub workflow,
+  because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).
+  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `7107346` into a cached
+  venv, writes `TestResults/knowledge-graph.json`, verifies it and prints the explorer
+  command; `--no-graph` skips it. It passed there with the game's own tests.
 
-- **Add the workflow to the game repository.** The README workflow follows the game
-  repository's conventions (manual trigger while its CI budget is empty, no LFS). It needs
-  these changes pushed to `philspins/k-graph`, reviewed, and pinned by commit SHA. The
-  game repository's working copy was being changed by another session during this work,
-  so the workflow should be added on its own branch. Then run it once from the Actions tab
-  and download the artifact to confirm it reloads.
+To update the game repository to a newer k-graph, change `k_graph_sha` in that script
+after reviewing the new commit's dependencies and network access.
+
+## CI
+
+GitHub Actions workflows are disabled in this repository and in the game repository
+(2026-12-20) because the Actions budget is used up. Run `python -m unittest discover -s tests`
+locally before pushing. Re-enable with `gh workflow enable "Knowledge graph"` when the
+budget allows. The README's workflow example still works for repositories with Actions
+minutes available.
 
 ## Task 2: AI Counsel design review: open
 
