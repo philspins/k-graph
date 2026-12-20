@@ -1,0 +1,44 @@
+name: Repository knowledge graph
+description: Generate an evidence-backed knowledge graph of a checked-out repository
+inputs:
+  repository:
+    description: Path to the repository to scan
+    default: .
+  output:
+    description: Path to the generated LlamaIndex graph JSON
+    default: knowledge-graph.json
+  exclude:
+    description: Newline-separated globs of repository-relative paths to skip (* also matches /)
+    default: ""
+  max-target-files:
+    description: Do not link a term defined in more than this many files of one kind
+    default: "5"
+  include-weak:
+    description: Set to "true" to also link lone prose words (noisy)
+    default: "false"
+outputs:
+  graph:
+    description: Path to the generated graph
+    value: ${{ inputs.output }}
+runs:
+  using: composite
+  steps:
+    - name: Install k-graph
+      shell: bash
+      run: python -m pip install "$GITHUB_ACTION_PATH"
+    - name: Generate and verify graph
+      shell: bash
+      env:
+        K_GRAPH_REPOSITORY: ${{ inputs.repository }}
+        K_GRAPH_OUTPUT: ${{ inputs.output }}
+        K_GRAPH_EXCLUDE: ${{ inputs.exclude }}
+        K_GRAPH_MAX_TARGET_FILES: ${{ inputs.max-target-files }}
+        K_GRAPH_INCLUDE_WEAK: ${{ inputs.include-weak }}
+      run: |
+        args=(--output "$K_GRAPH_OUTPUT" --max-target-files "$K_GRAPH_MAX_TARGET_FILES")
+        while read -r pattern; do
+          if [ -n "$pattern" ]; then args+=(--exclude "$pattern"); fi
+        done <<< "$K_GRAPH_EXCLUDE"
+        if [ "$K_GRAPH_INCLUDE_WEAK" = "true" ]; then args+=(--include-weak); fi
+        python -m k_graph "$K_GRAPH_REPOSITORY" "${args[@]}"
+        python -m k_graph "$K_GRAPH_REPOSITORY" --output "$K_GRAPH_OUTPUT" --verify

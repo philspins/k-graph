@@ -1,0 +1,38 @@
+name: Knowledge graph
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: python -m unittest discover -s tests -v
+  graph:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: ./
+        id: graph
+        with:
+          exclude: |
+            k_graph/static/*
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: knowledge-graph
+          path: ${{ steps.graph.outputs.graph }}
+          if-no-files-found: error
