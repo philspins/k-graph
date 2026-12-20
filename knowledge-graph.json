@@ -1,0 +1,2615 @@
+{
+  "nodes": {
+    "file:.github/workflows/knowledge-graph.yml": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:.github/workflows/knowledge-graph.yml",
+      "properties": {
+        "end_line": 19,
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 1
+      }
+    },
+    "file:README.md": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:README.md",
+      "properties": {
+        "end_line": 97,
+        "path": "README.md",
+        "start_line": 1
+      }
+    },
+    "file:action.yml": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:action.yml",
+      "properties": {
+        "end_line": 25,
+        "path": "action.yml",
+        "start_line": 1
+      }
+    },
+    "file:docs/HANDOFF.md": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:docs/HANDOFF.md",
+      "properties": {
+        "end_line": 95,
+        "path": "docs/HANDOFF.md",
+        "start_line": 1
+      }
+    },
+    "file:k_graph/__init__.py": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:k_graph/__init__.py",
+      "properties": {
+        "end_line": 1,
+        "path": "k_graph/__init__.py",
+        "start_line": 1
+      }
+    },
+    "file:k_graph/__main__.py": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:k_graph/__main__.py",
+      "properties": {
+        "end_line": 25,
+        "path": "k_graph/__main__.py",
+        "start_line": 1
+      }
+    },
+    "file:k_graph/graph.py": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:k_graph/graph.py",
+      "properties": {
+        "end_line": 169,
+        "path": "k_graph/graph.py",
+        "start_line": 1
+      }
+    },
+    "file:pyproject.toml": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:pyproject.toml",
+      "properties": {
+        "end_line": 19,
+        "path": "pyproject.toml",
+        "start_line": 1
+      }
+    },
+    "file:tests/test_graph.py": {
+      "embedding": null,
+      "label": "file",
+      "name": "file:tests/test_graph.py",
+      "properties": {
+        "end_line": 125,
+        "path": "tests/test_graph.py",
+        "start_line": 1
+      }
+    },
+    "section:README.md:1": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:README.md:1",
+      "properties": {
+        "end_line": 7,
+        "path": "README.md",
+        "start_line": 1,
+        "text": "# k-graph\n\nGenerate a local, evidence-backed knowledge graph of a repository using\n[tree-sitter](https://github.com/tree-sitter/tree-sitter) and\n[LlamaIndex](https://github.com/run-llama/llama_index). No model, API key, or\nnetwork connection is needed after installation.\n",
+        "title": "k-graph"
+      }
+    },
+    "section:README.md:31": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:README.md:31",
+      "properties": {
+        "end_line": 67,
+        "path": "README.md",
+        "start_line": 31,
+        "text": "## GitHub Actions\n\nAdd the following to the game repository as `.github/workflows/knowledge-graph.yml`.\nIt regenerates the graph on pushes and makes the JSON available as a workflow\nartifact. Pin the action to a reviewed commit SHA instead of `main` for production.\n\n```yaml\nname: Knowledge graph\non:\n  push:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  graph:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4.2.2\n      - uses: actions/setup-python@v5.6.0\n        with:\n          python-version: \"3.12\"\n      - uses: philspins/k-graph@main\n        id: graph\n        with:\n          repository: .\n          output: knowledge-graph.json\n      - uses: actions/upload-artifact@v4.6.2\n        with:\n          name: knowledge-graph\n          path: ${{ steps.graph.outputs.graph }}\n```\n\nThe workflow must run in the repository being analyzed, or explicitly check that\nrepository out and pass its local path in `repository`. Artifacts are subject to\nGitHub retention and repository access settings; the action does not commit the\ngraph back to the repository.\n",
+        "title": "GitHub Actions"
+      }
+    },
+    "section:README.md:68": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:README.md:68",
+      "properties": {
+        "end_line": 97,
+        "path": "README.md",
+        "start_line": 68,
+        "text": "## Graph and limitations\n\nMarkdown, text, and reStructuredText files are split at Markdown headings into\nsections. Tree-sitter extracts named declarations from Python, JavaScript,\nTypeScript, C#, GDScript, Java, Go, Rust, C, and C++, and keys from JSON and YAML.\nCSV and TOML are included as files. All supported files have file nodes.\nNodes record a repository-relative path and 1-based line range (0\u20130 for an\nempty file); paths in node IDs are URL-encoded. `contains` edges\nassociate files with sections and extracted symbols/keys. `links_to` records\nlocal Markdown links to supported files. `mentions` records a case-insensitive\nname match between a document section and a file stem, symbol, or data key,\nincluding camelCase, underscores, and hyphens. Very short and common generic\nnames are excluded. The edge records the matched text, document line, target\npath, and target line.\n\nThese are **candidate links**, not proof that code implements a rule: review\nthe evidence and add explicit links or matching names to improve coverage.\nNatural-language synonyms and unsupported formats are not inferred. Files are\nread as UTF-8; binary and undecodable files are skipped. Git-ignored files,\nsymlinks, and common dependency/build directories are excluded. Outside a Git\nrepository the tool walks files, excluding the same directories and symlinks.\nThe output contains repository text, so treat it like the source repository and\navoid publishing sensitive content.\n\nThe requested game repository was unavailable to the development environment,\nso its actual formats and generated links have not been verified. Tests use a\nsmall representative game fixture and check node and edge evidence against the\nfiles on disk. The requested AI Counsel design validation could not be run\nwithout a configured Counsel service and model provider; it remains a separate\nvalidation step.",
+        "title": "Graph and limitations"
+      }
+    },
+    "section:README.md:8": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:README.md:8",
+      "properties": {
+        "end_line": 30,
+        "path": "README.md",
+        "start_line": 8,
+        "text": "## Run locally\n\nRequires Python 3.10+ and Git (for Git ignore rules).\n\n```sh\npython -m pip install .\nk-graph /path/to/My-First-Board-Game --output knowledge-graph.json\n```\n\nThe output is a LlamaIndex `SimplePropertyGraphStore` JSON file:\n\n```python\nfrom llama_index.core.graph_stores import SimplePropertyGraphStore\n\ngraph = SimplePropertyGraphStore.from_persist_path(\"knowledge-graph.json\")\nfor source, edge, target in graph.get_triplets(relation_names=[\"mentions\", \"links_to\"]):\n    print(source.id, edge.label, target.id, edge.properties)\n```\n\nRe-run after changes; the graph is rebuilt from the current files, so deleted\nfiles and obsolete edges disappear. The output itself is excluded from the scan.\nRun `python -m unittest discover -s tests -v` to run the tests.\n",
+        "title": "Run locally"
+      }
+    },
+    "section:docs/HANDOFF.md:1": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:1",
+      "properties": {
+        "end_line": 2,
+        "path": "docs/HANDOFF.md",
+        "start_line": 1,
+        "text": "# Claude handoff: outstanding validation\n",
+        "title": "Claude handoff: outstanding validation"
+      }
+    },
+    "section:docs/HANDOFF.md:18": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:18",
+      "properties": {
+        "end_line": 19,
+        "path": "docs/HANDOFF.md",
+        "start_line": 18,
+        "text": "## Task 1: Validate against the game repository\n",
+        "title": "Task 1: Validate against the game repository"
+      }
+    },
+    "section:docs/HANDOFF.md:20": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:20",
+      "properties": {
+        "end_line": 27,
+        "path": "docs/HANDOFF.md",
+        "start_line": 20,
+        "text": "### Prerequisites\n\n- Obtain authorized read access to `philspins/My-First-Board-Game` and check it\n  out locally. If it is unavailable, ask the project owner for access; do not\n  try to bypass repository permissions.\n- Use the `k-graph` CLI from this repository and the game repository as its\n  input. Do not copy game source or private documents into this repository.\n",
+        "title": "Prerequisites"
+      }
+    },
+    "section:docs/HANDOFF.md:28": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:28",
+      "properties": {
+        "end_line": 50,
+        "path": "docs/HANDOFF.md",
+        "start_line": 28,
+        "text": "### Work\n\n1. Inventory the game's documentation, planning files, source languages, and\n   data formats. Compare them with the currently supported file types and\n   parsers described in the root README.\n2. Run `k-graph /path/to/My-First-Board-Game --output /tmp/game-knowledge-graph.json`.\n3. Inspect `mentions` and `links_to` edges. Confirm their cited document text,\n   document line, target file, and target symbol/key line against the checked\n   out repository. Record useful links missed, ambiguous matches, and false\n   positives. Do not treat a name match alone as proof that a rule is\n   implemented.\n4. If changes are needed, add small representative fixtures and tests under\n   `tests/` before extending extraction or matching. Keep edge provenance\n   verifiable against actual source lines, and avoid storing game contents in\n   committed test fixtures unless the owner has authorized it.\n5. Add a workflow to the game repository that checks it out and runs this\n   action. Pin `philspins/k-graph` to a reviewed commit SHA, keep permissions\n   read-only unless a separately approved publishing step requires more, and\n   upload the graph as an artifact. Do not commit generated graph data back to\n   the game repository by default.\n6. Run the tests and the workflow, then report coverage limitations and example\n   verified edges to the project owner.\n",
+        "title": "Work"
+      }
+    },
+    "section:docs/HANDOFF.md:3": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:3",
+      "properties": {
+        "end_line": 17,
+        "path": "docs/HANDOFF.md",
+        "start_line": 3,
+        "text": "## Context\n\n`k-graph` builds a LlamaIndex property graph from a local repository. Tree-sitter\nextracts supported source declarations and JSON/YAML keys. Markdown sections can\nlink to local files and receive candidate `mentions` edges when a section\ncontains a file stem, symbol, or data key. These edges include source text and\nline/path provenance; they are evidence-backed candidates, not proof of\nimplementation. The generator and fixture tests are in `k_graph/` and `tests/`.\n\nThe original request also named `philspins/My-First-Board-Game` and asked for\ndesign validation using [The AI Counsel](https://github.com/jacob-bd/the-ai-counsel).\nNeither dependency was available to the implementation environment: GitHub\nreturned 404 for the game repository, and no configured AI Counsel service or\nmodel provider was available. Do not treat either validation as completed.\n",
+        "title": "Context"
+      }
+    },
+    "section:docs/HANDOFF.md:51": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:51",
+      "properties": {
+        "end_line": 60,
+        "path": "docs/HANDOFF.md",
+        "start_line": 51,
+        "text": "### Acceptance criteria\n\n- At least one real game rule/design/planning section links to a real source\n  symbol or data key, with both ends and the cited text/line verified in the\n  repository.\n- Tests prevent unsupported or stale graph links from passing unnoticed.\n- The game repository's workflow produces a reloadable graph artifact without\n  exposing secrets or granting unnecessary permissions.\n- Document unsupported formats, false-positive risks, and any remaining gaps.\n",
+        "title": "Acceptance criteria"
+      }
+    },
+    "section:docs/HANDOFF.md:61": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:61",
+      "properties": {
+        "end_line": 62,
+        "path": "docs/HANDOFF.md",
+        "start_line": 61,
+        "text": "## Task 2: Obtain an AI Counsel design review\n",
+        "title": "Task 2: Obtain an AI Counsel design review"
+      }
+    },
+    "section:docs/HANDOFF.md:63": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:63",
+      "properties": {
+        "end_line": 70,
+        "path": "docs/HANDOFF.md",
+        "start_line": 63,
+        "text": "### Prerequisites\n\n- The project owner authorizes using The AI Counsel and the chosen model\n  providers for this design review.\n- A working Counsel deployment or MCP connection and configured providers are\n  available. Provider calls may transmit the submitted design and incur cost;\n  never put API keys or other credentials in prompts, source files, or logs.\n",
+        "title": "Prerequisites"
+      }
+    },
+    "section:docs/HANDOFF.md:71": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:71",
+      "properties": {
+        "end_line": 88,
+        "path": "docs/HANDOFF.md",
+        "start_line": 71,
+        "text": "### Work\n\n1. Review the current implementation, README, tests, and this handoff. Provide\n   the Counsel a concise design brief describing the goal, the offline\n   tree-sitter/LlamaIndex pipeline, candidate matching and provenance, Action\n   workflow, security boundaries, and the known validation gaps.\n2. Ask the Counsel to identify correctness risks, graph/data-model gaps, parser\n   and language coverage concerns, workflow/security issues, and concrete\n   improvements. Ask it to distinguish verified facts from assumptions and\n   prioritize actionable findings.\n3. Use a deliberation/review mode appropriate for design tradeoffs (for example\n   the Counsel's advisor review or full council deliberation, if available).\n   Do not submit the private game repository's contents unless specifically\n   authorized.\n4. Independently validate each actionable recommendation against the code and\n   tests. Make only relevant changes, add regression tests, and record accepted\n   and declined recommendations with reasons.\n",
+        "title": "Work"
+      }
+    },
+    "section:docs/HANDOFF.md:89": {
+      "embedding": null,
+      "label": "section",
+      "name": "section:docs/HANDOFF.md:89",
+      "properties": {
+        "end_line": 95,
+        "path": "docs/HANDOFF.md",
+        "start_line": 89,
+        "text": "### Acceptance criteria\n\n- Record whether a Counsel review actually ran, which review mode was used,\n  and a concise, non-sensitive summary of the findings.\n- Address or explicitly disposition each actionable finding; do not present\n  model output as proof of correctness.\n- Re-run the targeted tests and security checks after any code changes.",
+        "title": "Acceptance criteria"
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:10:steps": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:10:steps",
+      "properties": {
+        "end_line": 20,
+        "name": "steps",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 10
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:11:uses": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:11:uses",
+      "properties": {
+        "end_line": 11,
+        "name": "uses",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 11
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:12:uses": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:12:uses",
+      "properties": {
+        "end_line": 12,
+        "name": "uses",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 12
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:13:with": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:13:with",
+      "properties": {
+        "end_line": 14,
+        "name": "with",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 13
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:14:python-version": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:14:python-version",
+      "properties": {
+        "end_line": 14,
+        "name": "python-version",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 14
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:15:uses": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:15:uses",
+      "properties": {
+        "end_line": 15,
+        "name": "uses",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 15
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:16:uses": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:16:uses",
+      "properties": {
+        "end_line": 16,
+        "name": "uses",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 16
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:17:with": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:17:with",
+      "properties": {
+        "end_line": 20,
+        "name": "with",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 17
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:18:name": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:18:name",
+      "properties": {
+        "end_line": 18,
+        "name": "name",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 18
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:19:path": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:19:path",
+      "properties": {
+        "end_line": 19,
+        "name": "path",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 19
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:1:name": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:1:name",
+      "properties": {
+        "end_line": 1,
+        "name": "name",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 1
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:2:on": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:2:on",
+      "properties": {
+        "end_line": 4,
+        "name": "on",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 2
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:3:push": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:3:push",
+      "properties": {
+        "end_line": 3,
+        "name": "push",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 3
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch",
+      "properties": {
+        "end_line": 4,
+        "name": "workflow_dispatch",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 4
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:5:permissions",
+      "properties": {
+        "end_line": 6,
+        "name": "permissions",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 5
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:6:contents",
+      "properties": {
+        "end_line": 6,
+        "name": "contents",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 6
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:7:jobs": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:7:jobs",
+      "properties": {
+        "end_line": 20,
+        "name": "jobs",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 7
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:8:graph": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:8:graph",
+      "properties": {
+        "end_line": 20,
+        "name": "graph",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 8
+      }
+    },
+    "symbol:.github/workflows/knowledge-graph.yml:9:runs-on": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:.github/workflows/knowledge-graph.yml:9:runs-on",
+      "properties": {
+        "end_line": 9,
+        "name": "runs-on",
+        "path": ".github/workflows/knowledge-graph.yml",
+        "start_line": 9
+      }
+    },
+    "symbol:action.yml:10:outputs": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:10:outputs",
+      "properties": {
+        "end_line": 13,
+        "name": "outputs",
+        "path": "action.yml",
+        "start_line": 10
+      }
+    },
+    "symbol:action.yml:11:graph": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:11:graph",
+      "properties": {
+        "end_line": 13,
+        "name": "graph",
+        "path": "action.yml",
+        "start_line": 11
+      }
+    },
+    "symbol:action.yml:12:description": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:12:description",
+      "properties": {
+        "end_line": 12,
+        "name": "description",
+        "path": "action.yml",
+        "start_line": 12
+      }
+    },
+    "symbol:action.yml:13:value": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:13:value",
+      "properties": {
+        "end_line": 13,
+        "name": "value",
+        "path": "action.yml",
+        "start_line": 13
+      }
+    },
+    "symbol:action.yml:14:runs": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:14:runs",
+      "properties": {
+        "end_line": 26,
+        "name": "runs",
+        "path": "action.yml",
+        "start_line": 14
+      }
+    },
+    "symbol:action.yml:15:using": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:15:using",
+      "properties": {
+        "end_line": 15,
+        "name": "using",
+        "path": "action.yml",
+        "start_line": 15
+      }
+    },
+    "symbol:action.yml:16:steps": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:16:steps",
+      "properties": {
+        "end_line": 26,
+        "name": "steps",
+        "path": "action.yml",
+        "start_line": 16
+      }
+    },
+    "symbol:action.yml:17:name": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:17:name",
+      "properties": {
+        "end_line": 17,
+        "name": "name",
+        "path": "action.yml",
+        "start_line": 17
+      }
+    },
+    "symbol:action.yml:18:shell": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:18:shell",
+      "properties": {
+        "end_line": 18,
+        "name": "shell",
+        "path": "action.yml",
+        "start_line": 18
+      }
+    },
+    "symbol:action.yml:19:run": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:19:run",
+      "properties": {
+        "end_line": 19,
+        "name": "run",
+        "path": "action.yml",
+        "start_line": 19
+      }
+    },
+    "symbol:action.yml:1:name": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:1:name",
+      "properties": {
+        "end_line": 1,
+        "name": "name",
+        "path": "action.yml",
+        "start_line": 1
+      }
+    },
+    "symbol:action.yml:20:name": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:20:name",
+      "properties": {
+        "end_line": 20,
+        "name": "name",
+        "path": "action.yml",
+        "start_line": 20
+      }
+    },
+    "symbol:action.yml:21:shell": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:21:shell",
+      "properties": {
+        "end_line": 21,
+        "name": "shell",
+        "path": "action.yml",
+        "start_line": 21
+      }
+    },
+    "symbol:action.yml:22:env": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:22:env",
+      "properties": {
+        "end_line": 24,
+        "name": "env",
+        "path": "action.yml",
+        "start_line": 22
+      }
+    },
+    "symbol:action.yml:23:K_GRAPH_REPOSITORY": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:23:K_GRAPH_REPOSITORY",
+      "properties": {
+        "end_line": 23,
+        "name": "K_GRAPH_REPOSITORY",
+        "path": "action.yml",
+        "start_line": 23
+      }
+    },
+    "symbol:action.yml:24:K_GRAPH_OUTPUT": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:24:K_GRAPH_OUTPUT",
+      "properties": {
+        "end_line": 24,
+        "name": "K_GRAPH_OUTPUT",
+        "path": "action.yml",
+        "start_line": 24
+      }
+    },
+    "symbol:action.yml:25:run": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:25:run",
+      "properties": {
+        "end_line": 25,
+        "name": "run",
+        "path": "action.yml",
+        "start_line": 25
+      }
+    },
+    "symbol:action.yml:2:description": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:2:description",
+      "properties": {
+        "end_line": 2,
+        "name": "description",
+        "path": "action.yml",
+        "start_line": 2
+      }
+    },
+    "symbol:action.yml:3:inputs": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:3:inputs",
+      "properties": {
+        "end_line": 9,
+        "name": "inputs",
+        "path": "action.yml",
+        "start_line": 3
+      }
+    },
+    "symbol:action.yml:4:repository": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:4:repository",
+      "properties": {
+        "end_line": 6,
+        "name": "repository",
+        "path": "action.yml",
+        "start_line": 4
+      }
+    },
+    "symbol:action.yml:5:description": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:5:description",
+      "properties": {
+        "end_line": 5,
+        "name": "description",
+        "path": "action.yml",
+        "start_line": 5
+      }
+    },
+    "symbol:action.yml:6:default": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:6:default",
+      "properties": {
+        "end_line": 6,
+        "name": "default",
+        "path": "action.yml",
+        "start_line": 6
+      }
+    },
+    "symbol:action.yml:7:output": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:7:output",
+      "properties": {
+        "end_line": 9,
+        "name": "output",
+        "path": "action.yml",
+        "start_line": 7
+      }
+    },
+    "symbol:action.yml:8:description": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:8:description",
+      "properties": {
+        "end_line": 8,
+        "name": "description",
+        "path": "action.yml",
+        "start_line": 8
+      }
+    },
+    "symbol:action.yml:9:default": {
+      "embedding": null,
+      "label": "data_key",
+      "name": "symbol:action.yml:9:default",
+      "properties": {
+        "end_line": 9,
+        "name": "default",
+        "path": "action.yml",
+        "start_line": 9
+      }
+    },
+    "symbol:k_graph/__main__.py:8:main": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/__main__.py:8:main",
+      "properties": {
+        "end_line": 21,
+        "name": "main",
+        "path": "k_graph/__main__.py",
+        "start_line": 8
+      }
+    },
+    "symbol:k_graph/graph.py:101:build_graph": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:101:build_graph",
+      "properties": {
+        "end_line": 169,
+        "name": "build_graph",
+        "path": "k_graph/graph.py",
+        "start_line": 101
+      }
+    },
+    "symbol:k_graph/graph.py:109:add_node": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:109:add_node",
+      "properties": {
+        "end_line": 112,
+        "name": "add_node",
+        "path": "k_graph/graph.py",
+        "start_line": 109
+      }
+    },
+    "symbol:k_graph/graph.py:111:end_line": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:111:end_line",
+      "properties": {
+        "end_line": 111,
+        "name": "end_line",
+        "path": "k_graph/graph.py",
+        "start_line": 111
+      }
+    },
+    "symbol:k_graph/graph.py:111:path": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:111:path",
+      "properties": {
+        "end_line": 111,
+        "name": "path",
+        "path": "k_graph/graph.py",
+        "start_line": 111
+      }
+    },
+    "symbol:k_graph/graph.py:111:start_line": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:111:start_line",
+      "properties": {
+        "end_line": 111,
+        "name": "start_line",
+        "path": "k_graph/graph.py",
+        "start_line": 111
+      }
+    },
+    "symbol:k_graph/graph.py:114:add_edge": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:114:add_edge",
+      "properties": {
+        "end_line": 115,
+        "name": "add_edge",
+        "path": "k_graph/graph.py",
+        "start_line": 114
+      }
+    },
+    "symbol:k_graph/graph.py:36:repository_files": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:36:repository_files",
+      "properties": {
+        "end_line": 58,
+        "name": "repository_files",
+        "path": "k_graph/graph.py",
+        "start_line": 36
+      }
+    },
+    "symbol:k_graph/graph.py:61:sections": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:61:sections",
+      "properties": {
+        "end_line": 72,
+        "name": "sections",
+        "path": "k_graph/graph.py",
+        "start_line": 61
+      }
+    },
+    "symbol:k_graph/graph.py:75:symbols": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:75:symbols",
+      "properties": {
+        "end_line": 90,
+        "name": "symbols",
+        "path": "k_graph/graph.py",
+        "start_line": 75
+      }
+    },
+    "symbol:k_graph/graph.py:93:match_term": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:k_graph/graph.py:93:match_term",
+      "properties": {
+        "end_line": 98,
+        "name": "match_term",
+        "path": "k_graph/graph.py",
+        "start_line": 93
+      }
+    },
+    "symbol:tests/test_graph.py:102:test_walks_repository_without_git_executable": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:102:test_walks_repository_without_git_executable",
+      "properties": {
+        "end_line": 104,
+        "name": "test_walks_repository_without_git_executable",
+        "path": "tests/test_graph.py",
+        "start_line": 102
+      }
+    },
+    "symbol:tests/test_graph.py:106:test_generic_identifiers_do_not_create_noisy_mentions": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:106:test_generic_identifiers_do_not_create_noisy_mentions",
+      "properties": {
+        "end_line": 111,
+        "name": "test_generic_identifiers_do_not_create_noisy_mentions",
+        "path": "tests/test_graph.py",
+        "start_line": 106
+      }
+    },
+    "symbol:tests/test_graph.py:113:test_quoted_filenames_and_empty_files_have_valid_nodes": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:113:test_quoted_filenames_and_empty_files_have_valid_nodes",
+      "properties": {
+        "end_line": 121,
+        "name": "test_quoted_filenames_and_empty_files_have_valid_nodes",
+        "path": "tests/test_graph.py",
+        "start_line": 113
+      }
+    },
+    "symbol:tests/test_graph.py:14:GraphTests": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:14:GraphTests",
+      "properties": {
+        "end_line": 121,
+        "name": "GraphTests",
+        "path": "tests/test_graph.py",
+        "start_line": 14
+      }
+    },
+    "symbol:tests/test_graph.py:15:setUp": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:15:setUp",
+      "properties": {
+        "end_line": 31,
+        "name": "setUp",
+        "path": "tests/test_graph.py",
+        "start_line": 15
+      }
+    },
+    "symbol:tests/test_graph.py:33:test_nodes_and_edges_have_real_repository_evidence": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:33:test_nodes_and_edges_have_real_repository_evidence",
+      "properties": {
+        "end_line": 58,
+        "name": "test_nodes_and_edges_have_real_repository_evidence",
+        "path": "tests/test_graph.py",
+        "start_line": 33
+      }
+    },
+    "symbol:tests/test_graph.py:60:test_rebuild_removes_deleted_and_changed_evidence": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:60:test_rebuild_removes_deleted_and_changed_evidence",
+      "properties": {
+        "end_line": 65,
+        "name": "test_rebuild_removes_deleted_and_changed_evidence",
+        "path": "tests/test_graph.py",
+        "start_line": 60
+      }
+    },
+    "symbol:tests/test_graph.py:67:test_cli_writes_reloadable_deterministic_graph_and_excludes_output": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:67:test_cli_writes_reloadable_deterministic_graph_and_excludes_output",
+      "properties": {
+        "end_line": 76,
+        "name": "test_cli_writes_reloadable_deterministic_graph_and_excludes_output",
+        "path": "tests/test_graph.py",
+        "start_line": 67
+      }
+    },
+    "symbol:tests/test_graph.py:78:test_git_ignored_files_and_symlinks_are_excluded": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:78:test_git_ignored_files_and_symlinks_are_excluded",
+      "properties": {
+        "end_line": 85,
+        "name": "test_git_ignored_files_and_symlinks_are_excluded",
+        "path": "tests/test_graph.py",
+        "start_line": 78
+      }
+    },
+    "symbol:tests/test_graph.py:87:test_design_and_planning_documents_link_to_code_and_data": {
+      "embedding": null,
+      "label": "symbol",
+      "name": "symbol:tests/test_graph.py:87:test_design_and_planning_documents_link_to_code_and_data",
+      "properties": {
+        "end_line": 100,
+        "name": "test_design_and_planning_documents_link_to_code_and_data",
+        "path": "tests/test_graph.py",
+        "start_line": 87
+      }
+    }
+  },
+  "relations": {
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:10:steps": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:10:steps"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:11:uses": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:11:uses"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:12:uses": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:12:uses"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:13:with": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:13:with"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:14:python-version": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:14:python-version"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:15:uses": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:15:uses"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:16:uses": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:16:uses"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:17:with": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:17:with"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:18:name": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:18:name"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:19:path": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:19:path"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:1:name": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:1:name"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:2:on": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:2:on"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:3:push": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:3:push"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:7:jobs": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:8:graph": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:8:graph"
+    },
+    "file:.github/workflows/knowledge-graph.yml_contains_symbol:.github/workflows/knowledge-graph.yml:9:runs-on": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:.github/workflows/knowledge-graph.yml",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    },
+    "file:README.md_contains_section:README.md:1": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:README.md",
+      "target_id": "section:README.md:1"
+    },
+    "file:README.md_contains_section:README.md:31": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:README.md",
+      "target_id": "section:README.md:31"
+    },
+    "file:README.md_contains_section:README.md:68": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:README.md",
+      "target_id": "section:README.md:68"
+    },
+    "file:README.md_contains_section:README.md:8": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:README.md",
+      "target_id": "section:README.md:8"
+    },
+    "file:action.yml_contains_symbol:action.yml:10:outputs": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:10:outputs"
+    },
+    "file:action.yml_contains_symbol:action.yml:11:graph": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:11:graph"
+    },
+    "file:action.yml_contains_symbol:action.yml:12:description": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:12:description"
+    },
+    "file:action.yml_contains_symbol:action.yml:13:value": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:13:value"
+    },
+    "file:action.yml_contains_symbol:action.yml:14:runs": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:14:runs"
+    },
+    "file:action.yml_contains_symbol:action.yml:15:using": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:15:using"
+    },
+    "file:action.yml_contains_symbol:action.yml:16:steps": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:16:steps"
+    },
+    "file:action.yml_contains_symbol:action.yml:17:name": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:17:name"
+    },
+    "file:action.yml_contains_symbol:action.yml:18:shell": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:18:shell"
+    },
+    "file:action.yml_contains_symbol:action.yml:19:run": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:19:run"
+    },
+    "file:action.yml_contains_symbol:action.yml:1:name": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:1:name"
+    },
+    "file:action.yml_contains_symbol:action.yml:20:name": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:20:name"
+    },
+    "file:action.yml_contains_symbol:action.yml:21:shell": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:21:shell"
+    },
+    "file:action.yml_contains_symbol:action.yml:22:env": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:22:env"
+    },
+    "file:action.yml_contains_symbol:action.yml:23:K_GRAPH_REPOSITORY": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:23:K_GRAPH_REPOSITORY"
+    },
+    "file:action.yml_contains_symbol:action.yml:24:K_GRAPH_OUTPUT": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:24:K_GRAPH_OUTPUT"
+    },
+    "file:action.yml_contains_symbol:action.yml:25:run": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:25:run"
+    },
+    "file:action.yml_contains_symbol:action.yml:2:description": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:2:description"
+    },
+    "file:action.yml_contains_symbol:action.yml:3:inputs": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:3:inputs"
+    },
+    "file:action.yml_contains_symbol:action.yml:4:repository": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "file:action.yml_contains_symbol:action.yml:5:description": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:5:description"
+    },
+    "file:action.yml_contains_symbol:action.yml:6:default": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:6:default"
+    },
+    "file:action.yml_contains_symbol:action.yml:7:output": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "file:action.yml_contains_symbol:action.yml:8:description": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:8:description"
+    },
+    "file:action.yml_contains_symbol:action.yml:9:default": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:action.yml",
+      "target_id": "symbol:action.yml:9:default"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:1": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:1"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:18": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:18"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:20": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:20"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:28": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:28"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:3": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:3"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:51": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:51"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:61": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:61"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:63": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:63"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:71": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:71"
+    },
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:89": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:docs/HANDOFF.md",
+      "target_id": "section:docs/HANDOFF.md:89"
+    },
+    "file:k_graph/__main__.py_contains_symbol:k_graph/__main__.py:8:main": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/__main__.py",
+      "target_id": "symbol:k_graph/__main__.py:8:main"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:101:build_graph": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:101:build_graph"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:109:add_node": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:109:add_node"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:111:end_line": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:111:end_line"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:111:path": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:111:path"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:111:start_line": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:111:start_line"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:114:add_edge": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:114:add_edge"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:36:repository_files": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:36:repository_files"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:61:sections": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:61:sections"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:75:symbols": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:75:symbols"
+    },
+    "file:k_graph/graph.py_contains_symbol:k_graph/graph.py:93:match_term": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:k_graph/graph.py",
+      "target_id": "symbol:k_graph/graph.py:93:match_term"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:102:test_walks_repository_without_git_executable": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:102:test_walks_repository_without_git_executable"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:106:test_generic_identifiers_do_not_create_noisy_mentions": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:106:test_generic_identifiers_do_not_create_noisy_mentions"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:113:test_quoted_filenames_and_empty_files_have_valid_nodes": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:113:test_quoted_filenames_and_empty_files_have_valid_nodes"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:14:GraphTests": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:14:GraphTests"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:15:setUp": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:15:setUp"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:33:test_nodes_and_edges_have_real_repository_evidence": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:33:test_nodes_and_edges_have_real_repository_evidence"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:60:test_rebuild_removes_deleted_and_changed_evidence": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:60:test_rebuild_removes_deleted_and_changed_evidence"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:67:test_cli_writes_reloadable_deterministic_graph_and_excludes_output": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:67:test_cli_writes_reloadable_deterministic_graph_and_excludes_output"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:78:test_git_ignored_files_and_symlinks_are_excluded": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:78:test_git_ignored_files_and_symlinks_are_excluded"
+    },
+    "file:tests/test_graph.py_contains_symbol:tests/test_graph.py:87:test_design_and_planning_documents_link_to_code_and_data": {
+      "label": "contains",
+      "properties": {},
+      "source_id": "file:tests/test_graph.py",
+      "target_id": "symbol:tests/test_graph.py:87:test_design_and_planning_documents_link_to_code_and_data"
+    },
+    "section:README.md:1_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 3,
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge graph"
+      },
+      "source_id": "section:README.md:1",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:README.md:1_mentions_symbol:action.yml:15:using": {
+      "label": "mentions",
+      "properties": {
+        "line": 3,
+        "path": "README.md",
+        "target_line": 15,
+        "target_path": "action.yml",
+        "text": "using"
+      },
+      "source_id": "section:README.md:1",
+      "target_id": "symbol:action.yml:15:using"
+    },
+    "section:README.md:1_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 3,
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:README.md:1",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:README.md:31_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 33,
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge-graph"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:README.md:31_mentions_file:action.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": "action.yml",
+        "text": "action"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "file:action.yml"
+    },
+    "section:README.md:31_mentions_file:k_graph/__main__.py": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": "k_graph/__main__.py",
+        "text": "main"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "file:k_graph/__main__.py"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:14:python-version": {
+      "label": "mentions",
+      "properties": {
+        "line": 51,
+        "path": "README.md",
+        "target_line": 14,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "python-version"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:14:python-version"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:3:push": {
+      "label": "mentions",
+      "properties": {
+        "line": 40,
+        "path": "README.md",
+        "target_line": 3,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "push"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:3:push"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch": {
+      "label": "mentions",
+      "properties": {
+        "line": 41,
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "workflow_dispatch"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "mentions",
+      "properties": {
+        "line": 42,
+        "path": "README.md",
+        "target_line": 5,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "permissions"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "label": "mentions",
+      "properties": {
+        "line": 43,
+        "path": "README.md",
+        "target_line": 6,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "contents"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:7:jobs": {
+      "label": "mentions",
+      "properties": {
+        "line": 44,
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "jobs"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    },
+    "section:README.md:31_mentions_symbol:.github/workflows/knowledge-graph.yml:9:runs-on": {
+      "label": "mentions",
+      "properties": {
+        "line": 46,
+        "path": "README.md",
+        "target_line": 9,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "runs-on"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    },
+    "section:README.md:31_mentions_symbol:action.yml:10:outputs": {
+      "label": "mentions",
+      "properties": {
+        "line": 60,
+        "path": "README.md",
+        "target_line": 10,
+        "target_path": "action.yml",
+        "text": "outputs"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:action.yml:10:outputs"
+    },
+    "section:README.md:31_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 33,
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:README.md:31_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 56,
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "section:README.md:31_mentions_symbol:k_graph/__main__.py:8:main": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "path": "README.md",
+        "target_line": 8,
+        "target_path": "k_graph/__main__.py",
+        "text": "main"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:k_graph/__main__.py:8:main"
+    },
+    "section:README.md:31_mentions_symbol:tests/test_graph.py:15:setUp": {
+      "label": "mentions",
+      "properties": {
+        "line": 49,
+        "path": "README.md",
+        "target_line": 15,
+        "target_path": "tests/test_graph.py",
+        "text": "setup"
+      },
+      "source_id": "section:README.md:31",
+      "target_id": "symbol:tests/test_graph.py:15:setUp"
+    },
+    "section:README.md:68_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 74,
+        "path": "README.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:README.md:68",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:README.md:68_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 89,
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:README.md:68",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "section:README.md:68_mentions_symbol:k_graph/graph.py:61:sections": {
+      "label": "mentions",
+      "properties": {
+        "line": 71,
+        "path": "README.md",
+        "target_line": 61,
+        "target_path": "k_graph/graph.py",
+        "text": "sections"
+      },
+      "source_id": "section:README.md:68",
+      "target_id": "symbol:k_graph/graph.py:61:sections"
+    },
+    "section:README.md:68_mentions_symbol:k_graph/graph.py:75:symbols": {
+      "label": "mentions",
+      "properties": {
+        "line": 76,
+        "path": "README.md",
+        "target_line": 75,
+        "target_path": "k_graph/graph.py",
+        "text": "symbols"
+      },
+      "source_id": "section:README.md:68",
+      "target_id": "symbol:k_graph/graph.py:75:symbols"
+    },
+    "section:README.md:8_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 14,
+        "path": "README.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge-graph"
+      },
+      "source_id": "section:README.md:8",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:README.md:8_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 14,
+        "path": "README.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:README.md:8",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "section:docs/HANDOFF.md:18_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 18,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:18",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:20_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "mentions",
+      "properties": {
+        "line": 24,
+        "path": "docs/HANDOFF.md",
+        "target_line": 5,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "permissions"
+      },
+      "source_id": "section:docs/HANDOFF.md:20",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "section:docs/HANDOFF.md:20_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 24,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:20",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:28_mentions_file:.github/workflows/knowledge-graph.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 33,
+        "path": "docs/HANDOFF.md",
+        "target_line": 1,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "knowledge-graph"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:docs/HANDOFF.md:28_mentions_file:action.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 44,
+        "path": "docs/HANDOFF.md",
+        "target_line": 1,
+        "target_path": "action.yml",
+        "text": "action"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "file:action.yml"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "mentions",
+      "properties": {
+        "line": 44,
+        "path": "docs/HANDOFF.md",
+        "target_line": 5,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "permissions"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "label": "mentions",
+      "properties": {
+        "line": 41,
+        "path": "docs/HANDOFF.md",
+        "target_line": 6,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "contents"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 36,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:action.yml:6:default": {
+      "label": "mentions",
+      "properties": {
+        "line": 47,
+        "path": "docs/HANDOFF.md",
+        "target_line": 6,
+        "target_path": "action.yml",
+        "text": "default"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:action.yml:6:default"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 33,
+        "path": "docs/HANDOFF.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:action.yml:7:output"
+    },
+    "section:docs/HANDOFF.md:28_mentions_symbol:action.yml:9:default": {
+      "label": "mentions",
+      "properties": {
+        "line": 47,
+        "path": "docs/HANDOFF.md",
+        "target_line": 9,
+        "target_path": "action.yml",
+        "text": "default"
+      },
+      "source_id": "section:docs/HANDOFF.md:28",
+      "target_id": "symbol:action.yml:9:default"
+    },
+    "section:docs/HANDOFF.md:3_mentions_symbol:action.yml:15:using": {
+      "label": "mentions",
+      "properties": {
+        "line": 13,
+        "path": "docs/HANDOFF.md",
+        "target_line": 15,
+        "target_path": "action.yml",
+        "text": "using"
+      },
+      "source_id": "section:docs/HANDOFF.md:3",
+      "target_id": "symbol:action.yml:15:using"
+    },
+    "section:docs/HANDOFF.md:3_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 5,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:3",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:3_mentions_symbol:k_graph/graph.py:61:sections": {
+      "label": "mentions",
+      "properties": {
+        "line": 6,
+        "path": "docs/HANDOFF.md",
+        "target_line": 61,
+        "target_path": "k_graph/graph.py",
+        "text": "sections"
+      },
+      "source_id": "section:docs/HANDOFF.md:3",
+      "target_id": "symbol:k_graph/graph.py:61:sections"
+    },
+    "section:docs/HANDOFF.md:51_mentions_symbol:.github/workflows/knowledge-graph.yml:5:permissions": {
+      "label": "mentions",
+      "properties": {
+        "line": 58,
+        "path": "docs/HANDOFF.md",
+        "target_line": 5,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "permissions"
+      },
+      "source_id": "section:docs/HANDOFF.md:51",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    },
+    "section:docs/HANDOFF.md:51_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 55,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:51",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:63_mentions_symbol:action.yml:15:using": {
+      "label": "mentions",
+      "properties": {
+        "line": 65,
+        "path": "docs/HANDOFF.md",
+        "target_line": 15,
+        "target_path": "action.yml",
+        "text": "using"
+      },
+      "source_id": "section:docs/HANDOFF.md:63",
+      "target_id": "symbol:action.yml:15:using"
+    },
+    "section:docs/HANDOFF.md:71_mentions_file:action.yml": {
+      "label": "mentions",
+      "properties": {
+        "line": 75,
+        "path": "docs/HANDOFF.md",
+        "target_line": 1,
+        "target_path": "action.yml",
+        "text": "Action"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "file:action.yml"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:.github/workflows/knowledge-graph.yml:6:contents": {
+      "label": "mentions",
+      "properties": {
+        "line": 83,
+        "path": "docs/HANDOFF.md",
+        "target_line": 6,
+        "target_path": ".github/workflows/knowledge-graph.yml",
+        "text": "contents"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:action.yml:4:repository": {
+      "label": "mentions",
+      "properties": {
+        "line": 83,
+        "path": "docs/HANDOFF.md",
+        "target_line": 4,
+        "target_path": "action.yml",
+        "text": "repository"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:action.yml:4:repository"
+    },
+    "section:docs/HANDOFF.md:89_mentions_symbol:action.yml:7:output": {
+      "label": "mentions",
+      "properties": {
+        "line": 94,
+        "path": "docs/HANDOFF.md",
+        "target_line": 7,
+        "target_path": "action.yml",
+        "text": "output"
+      },
+      "source_id": "section:docs/HANDOFF.md:89",
+      "target_id": "symbol:action.yml:7:output"
+    }
+  },
+  "triplets": [
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:10:steps"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:11:uses"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:12:uses"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:13:with"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:14:python-version"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:15:uses"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:16:uses"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:17:with"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:18:name"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:19:path"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:1:name"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:2:on"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:3:push"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:8:graph"
+    ],
+    [
+      "file:.github/workflows/knowledge-graph.yml",
+      "contains",
+      "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    ],
+    [
+      "file:README.md",
+      "contains",
+      "section:README.md:1"
+    ],
+    [
+      "file:README.md",
+      "contains",
+      "section:README.md:31"
+    ],
+    [
+      "file:README.md",
+      "contains",
+      "section:README.md:68"
+    ],
+    [
+      "file:README.md",
+      "contains",
+      "section:README.md:8"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:10:outputs"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:11:graph"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:12:description"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:13:value"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:14:runs"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:15:using"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:16:steps"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:17:name"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:18:shell"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:19:run"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:1:name"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:20:name"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:21:shell"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:22:env"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:23:K_GRAPH_REPOSITORY"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:24:K_GRAPH_OUTPUT"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:25:run"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:2:description"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:3:inputs"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:5:description"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:6:default"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:8:description"
+    ],
+    [
+      "file:action.yml",
+      "contains",
+      "symbol:action.yml:9:default"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:1"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:18"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:20"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:28"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:3"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:51"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:61"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:63"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:71"
+    ],
+    [
+      "file:docs/HANDOFF.md",
+      "contains",
+      "section:docs/HANDOFF.md:89"
+    ],
+    [
+      "file:k_graph/__main__.py",
+      "contains",
+      "symbol:k_graph/__main__.py:8:main"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:101:build_graph"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:109:add_node"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:111:end_line"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:111:path"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:111:start_line"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:114:add_edge"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:36:repository_files"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:61:sections"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:75:symbols"
+    ],
+    [
+      "file:k_graph/graph.py",
+      "contains",
+      "symbol:k_graph/graph.py:93:match_term"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:102:test_walks_repository_without_git_executable"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:106:test_generic_identifiers_do_not_create_noisy_mentions"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:113:test_quoted_filenames_and_empty_files_have_valid_nodes"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:14:GraphTests"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:15:setUp"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:33:test_nodes_and_edges_have_real_repository_evidence"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:60:test_rebuild_removes_deleted_and_changed_evidence"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:67:test_cli_writes_reloadable_deterministic_graph_and_excludes_output"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:78:test_git_ignored_files_and_symlinks_are_excluded"
+    ],
+    [
+      "file:tests/test_graph.py",
+      "contains",
+      "symbol:tests/test_graph.py:87:test_design_and_planning_documents_link_to_code_and_data"
+    ],
+    [
+      "section:README.md:1",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:README.md:1",
+      "mentions",
+      "symbol:action.yml:15:using"
+    ],
+    [
+      "section:README.md:1",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "file:action.yml"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "file:k_graph/__main__.py"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:14:python-version"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:3:push"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:4:workflow_dispatch"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:7:jobs"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:9:runs-on"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:action.yml:10:outputs"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:k_graph/__main__.py:8:main"
+    ],
+    [
+      "section:README.md:31",
+      "mentions",
+      "symbol:tests/test_graph.py:15:setUp"
+    ],
+    [
+      "section:README.md:68",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:README.md:68",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "section:README.md:68",
+      "mentions",
+      "symbol:k_graph/graph.py:61:sections"
+    ],
+    [
+      "section:README.md:68",
+      "mentions",
+      "symbol:k_graph/graph.py:75:symbols"
+    ],
+    [
+      "section:README.md:8",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:README.md:8",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "section:docs/HANDOFF.md:18",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:20",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "section:docs/HANDOFF.md:20",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "file:.github/workflows/knowledge-graph.yml"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "file:action.yml"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:action.yml:6:default"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ],
+    [
+      "section:docs/HANDOFF.md:28",
+      "mentions",
+      "symbol:action.yml:9:default"
+    ],
+    [
+      "section:docs/HANDOFF.md:3",
+      "mentions",
+      "symbol:action.yml:15:using"
+    ],
+    [
+      "section:docs/HANDOFF.md:3",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:3",
+      "mentions",
+      "symbol:k_graph/graph.py:61:sections"
+    ],
+    [
+      "section:docs/HANDOFF.md:51",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:5:permissions"
+    ],
+    [
+      "section:docs/HANDOFF.md:51",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:63",
+      "mentions",
+      "symbol:action.yml:15:using"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "file:action.yml"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:.github/workflows/knowledge-graph.yml:6:contents"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:action.yml:4:repository"
+    ],
+    [
+      "section:docs/HANDOFF.md:89",
+      "mentions",
+      "symbol:action.yml:7:output"
+    ]
+  ]
+}
