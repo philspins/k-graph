@@ -7,8 +7,11 @@ inputs:
   output:
     description: Path to the generated LlamaIndex graph JSON
     default: knowledge-graph.json
+  include:
+    description: Newline-separated regular expressions; scan only repository-relative paths one matches
+    default: ""
   exclude:
-    description: Newline-separated globs of repository-relative paths to skip (* also matches /)
+    description: Newline-separated regular expressions; skip repository-relative paths one matches
     default: ""
   max-target-files:
     description: Do not link a term defined in more than this many files of one kind
@@ -31,11 +34,15 @@ runs:
       env:
         K_GRAPH_REPOSITORY: ${{ inputs.repository }}
         K_GRAPH_OUTPUT: ${{ inputs.output }}
+        K_GRAPH_INCLUDE: ${{ inputs.include }}
         K_GRAPH_EXCLUDE: ${{ inputs.exclude }}
         K_GRAPH_MAX_TARGET_FILES: ${{ inputs.max-target-files }}
         K_GRAPH_INCLUDE_WEAK: ${{ inputs.include-weak }}
       run: |
         args=(--output "$K_GRAPH_OUTPUT" --max-target-files "$K_GRAPH_MAX_TARGET_FILES")
+        while read -r pattern; do
+          if [ -n "$pattern" ]; then args+=(--include "$pattern"); fi
+        done <<< "$K_GRAPH_INCLUDE"
         while read -r pattern; do
           if [ -n "$pattern" ]; then args+=(--exclude "$pattern"); fi
         done <<< "$K_GRAPH_EXCLUDE"

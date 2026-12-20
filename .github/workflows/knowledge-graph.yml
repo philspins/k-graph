@@ -28,9 +28,6 @@ jobs:
           python-version: "3.12"
       - uses: ./
         id: graph
-        with:
-          exclude: |
-            k_graph/static/*
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: knowledge-graph

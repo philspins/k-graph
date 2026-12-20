@@ -30,6 +30,16 @@
   .controls { padding: 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
   input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
   .controls input[type=search], .controls select { width: 100%; }
+  .search-row { display: flex; gap: 6px; align-items: center; }
+  .search-row input { flex: 1; min-width: 0; }
+  button.icon { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--muted); cursor: pointer; }
+  button.icon:hover, button.icon:focus-visible { color: var(--text); border-color: var(--accent); }
+  button.icon svg { width: 16px; height: 16px; display: block; }
+  main.collapsed { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  main.collapsed #panel .controls { border-bottom: 0; }
+  main.collapsed #panel .controls > :not(.search-row), main.collapsed #panel .search-row > :not(#collapse),
+  main.collapsed #count, main.collapsed #results { display: none; }
+  main.collapsed #collapse svg { transform: scaleX(-1); }
   .cats { display: flex; flex-wrap: wrap; gap: 6px; }
   .cat { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px 2px 6px; cursor: pointer; user-select: none; }
   .cat input { margin: 0; }
@@ -54,6 +64,7 @@
   #side h2 { font-size: 16px; margin: 6px 0 2px; word-break: break-word; }
   #side { position: relative; }
   #side .close { position: absolute; top: 10px; right: 12px; width: auto; }
+  #side .back { display: block; max-width: calc(100% - 44px); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
   #side h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .conn { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; padding: 6px 2px; cursor: pointer; font: inherit; }
   .conn:hover { background: var(--bg); }
@@ -84,15 +95,20 @@
   .chip { border: 1px solid var(--line); border-radius: 12px; padding: 1px 10px; font-size: 12px; cursor: pointer; background: var(--bg); color: var(--text); }
   .chip.on { border-color: var(--accent); color: var(--accent); }
   details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } aside { max-height: 45vh; } #home { height: 70vh; } #side { width: auto; } .row { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { main, main.collapsed { grid-template-columns: 1fr; height: auto; } aside { max-height: 45vh; } #home { height: 70vh; } #side { width: auto; } .row { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header><h1><a href="#" title="Graph overview">k-graph explorer</a></h1><span class="stats" id="stats">Loading…</span></header>
 <main>
-  <aside>
+  <aside id="panel">
     <div class="controls">
-      <input id="q" type="search" placeholder="Search names, titles, paths" autofocus>
+      <div class="search-row">
+        <input id="q" type="search" placeholder="Search names, titles, paths" autofocus>
+        <button class="icon" id="collapse" type="button" aria-controls="panel" aria-expanded="true" title="Collapse panel" aria-label="Collapse panel">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M6 2.25v11.5M11 6l-2 2 2 2"/></svg>
+        </button>
+      </div>
       <select id="label">
         <option value="">All node types</option>
         <option value="section">Document sections</option>
@@ -125,6 +141,18 @@
 <script>
 "use strict";
 const $ = (sel) => document.querySelector(sel);
+
+// Collapsible left panel; the choice is remembered in this browser.
+function setPanelCollapsed(collapsed) {
+  $("main").classList.toggle("collapsed", collapsed);
+  const button = $("#collapse"), label = collapsed ? "Expand panel" : "Collapse panel";
+  button.setAttribute("aria-expanded", String(!collapsed));
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  try { localStorage.setItem("k-graph.panelCollapsed", collapsed ? "1" : "0"); } catch (e) { /* storage blocked */ }
+}
+$("#collapse").addEventListener("click", () => setPanelCollapsed(!$("main").classList.contains("collapsed")));
+try { setPanelCollapsed(localStorage.getItem("k-graph.panelCollapsed") === "1"); } catch (e) { setPanelCollapsed(false); }
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -166,6 +194,11 @@ api("/api/stats", {}).then((s) => {
   const cats = Object.entries(CATEGORIES).map(([k, v]) => `${(s.categories[k] || 0).toLocaleString()} ${v.toLowerCase()}`).join(", ");
   $("#stats").textContent = `${s.nodes.toLocaleString()} nodes (${cats}) · ${s.edges.toLocaleString()} edges · mentions: ${kinds}` +
     (s.repository ? " · evidence checked against repository" : " · no repository: source and evidence checks unavailable");
+  if (s.missing_files) {
+    $("#stats").textContent = `⚠ ${s.missing_files.toLocaleString()} of ${s.files.toLocaleString()} files in this graph ` +
+      "are not in the --repository folder: was it built from another repository? · " + $("#stats").textContent;
+    $("#stats").style.color = "#f0a35e";
+  }
   search();
 });
 
@@ -187,9 +220,8 @@ async function search() {
 }
 
 function openFromList(id) {
-  // On the graph page, select the node there; elsewhere, open its detail page.
-  if (!location.hash && graphNodes.has(id)) selectNode(id, true);
-  else if (!location.hash) showSide(id);
+  // On the graph page, show the node there (zoomed in, to find it); elsewhere, open its detail page.
+  if (!location.hash && graph) goTo(id, { zoomIn: true });
   else location.hash = encodeURIComponent(id);
 }
 
@@ -232,7 +264,7 @@ function ensureGraph() {
     .linkDirectionalArrowRelPos(1)
     .dagLevelDistance(600)
     .onDagError(() => {})
-    .onNodeClick((n) => selectNode(n.id, false))
+    .onNodeClick((n) => goTo(n.id, { center: false }))
     .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; })
     .onBackgroundClick(() => clearSelection())
     .warmupTicks(120)
@@ -265,7 +297,43 @@ async function loadGraph() {
 for (const id of ["#limit", "#layout", "#contains"]) $(id).addEventListener("change", loadGraph);
 $("#fit").addEventListener("click", () => graph && graph.zoomToFit(400, 40));
 
-function selectNode(id, center) {
+// Nodes viewed before the selected one, most recent last, for the side pane's Back button.
+let trail = [];
+
+// Select a node, adding it to the graph if the overview left it out, and pan the view to it at
+// the current zoom. record: remember the previous node for Back.
+async function goTo(id, { center = true, zoomIn = false, record = true } = {}) {
+  const from = selectedId;
+  if (!graphNodes.has(id) && !(await addToGraph(id, graphNodes.get(from)))) { showSide(id); return; }
+  if (record && from && from !== id) trail.push(from);
+  selectNode(id, center, zoomIn);
+}
+function goBack() {
+  const id = trail.pop();
+  if (id) goTo(id, { record: false });
+}
+
+// Add one node and its edges to nodes already shown; it is placed and pinned beside `near`.
+async function addToGraph(id, near) {
+  const node = await api("/api/node", { id });
+  if (!node || !graph) return false;
+  if (graphNodes.has(id)) return true;
+  const contains = $("#contains").checked;
+  const keep = (e) => graphNodes.has(e.node.id) && (contains || e.label !== "contains");
+  const angle = Math.random() * 2 * Math.PI, x = (near?.x ?? 0) + 40 * Math.cos(angle), y = (near?.y ?? 0) + 40 * Math.sin(angle);
+  const n = { id, label: node.label, category: node.category, title: node.title, path: node.path,
+    start_line: node.start_line, end_line: node.end_line, degree: node.degree, x, y, fx: x, fy: y };
+  const links = [
+    ...node.outgoing.filter(keep).map((e) => ({ source: id, target: e.node.id, label: e.label, match: e.evidence.match })),
+    ...node.incoming.filter(keep).map((e) => ({ source: e.node.id, target: id, label: e.label, match: e.evidence.match })),
+  ];
+  graphNodes.set(id, n);
+  const data = graph.graphData();
+  graph.graphData({ nodes: [...data.nodes, n], links: [...data.links, ...links] });
+  return true;
+}
+
+function selectNode(id, center, zoomIn = false) {
   selectedId = id;
   highlight = new Set([id]);
   for (const l of graph.graphData().links) {
@@ -274,13 +342,16 @@ function selectNode(id, center) {
     if (t === id) highlight.add(s);
   }
   const n = graphNodes.get(id);
-  if (center && n && n.x !== undefined) { graph.centerAt(n.x, n.y, 600); graph.zoom(Math.max(graph.zoom(), 2.5), 600); }
+  if (center && n && n.x !== undefined) {
+    graph.centerAt(n.x, n.y, 600);
+    if (zoomIn) graph.zoom(Math.max(graph.zoom(), 2.5), 600);
+  }
   refreshGraph();
   showSide(id);
   markActive();
 }
 function clearSelection() {
-  selectedId = null; highlight = new Set();
+  selectedId = null; highlight = new Set(); trail = [];
   $("#side").hidden = true;
   refreshGraph(); markActive();
 }
@@ -290,10 +361,13 @@ function refreshGraph() {
   graph.nodeColor(graph.nodeColor()).linkColor(graph.linkColor()).linkWidth(graph.linkWidth());
 }
 
+let sideToken = 0;
 async function showSide(id) {
+  const token = ++sideToken;
   const node = await api("/api/node", { id });
   const side = $("#side");
-  if (!node) return;
+  if (!node || token !== sideToken) return;  // a later click wins
+  const previous = trail.length ? trail[trail.length - 1] : null;
   const groups = [
     ["Mentions", node.outgoing.filter((e) => e.label === "mentions")],
     ["Mentioned by", node.incoming.filter((e) => e.label === "mentions")],
@@ -304,6 +378,8 @@ async function showSide(id) {
   ].filter(([, edges]) => edges.length);
   side.replaceChildren(...[
     el("button", { class: "tool close", onclick: clearSelection, title: "Close" }, "×"),
+    previous ? el("button", { class: "tool back", onclick: goBack, title: "Back to the previous node" },
+      "← " + (graphNodes.get(previous)?.title ?? "Back")) : null,
     el("div", {}, badge(node)),
     el("h2", {}, node.title),
     el("div", { class: "path" }, node.path + lineRange(node)),
@@ -321,8 +397,8 @@ async function showSide(id) {
 function connection(e) {
   const n = e.node, ev = e.evidence, inGraph = graphNodes.has(n.id);
   const check = ev.verified === undefined ? "" : ev.verified ? " ✓" : " ✗ stale";
-  return el("button", { class: "conn" + (inGraph ? "" : " absent"), title: inGraph ? "Select in graph" : "Not in the current graph view: show its connections",
-    onclick: () => inGraph ? selectNode(n.id, true) : showSide(n.id) },
+  return el("button", { class: "conn" + (inGraph ? "" : " absent"), title: inGraph ? "Show in the graph" : "Not in the current graph view: add it and show it",
+    onclick: () => goTo(n.id) },
     el("div", { class: "t" }, badge(n), n.title, inGraph ? null : el("span", { class: "muted" }, " (not shown)")),
     ev.text ? el("div", { class: "ev" }, `“${ev.text}”${ev.match ? " · " + ev.match : ""} · ${ev.path}:${ev.line}${check}`) : null);
 }

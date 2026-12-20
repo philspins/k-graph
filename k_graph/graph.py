@@ -5,10 +5,10 @@ import re
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass, field
-from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
+import pathspec
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 from llama_index.core.graph_stores.types import EntityNode, Relation
 from tree_sitter_language_pack import get_parser
@@ -27,6 +27,7 @@ ASSETS = {
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".tga", ".tif", ".tiff", ".psd",
     ".pdf", ".ttf", ".otf", ".fbx", ".obj", ".blend", ".wav", ".mp3", ".ogg",
 }
+IGNORE_FILE = ".kgraphignore"
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
 DECLARATIONS = {
     "function_definition", "class_definition", "function_declaration",
@@ -67,8 +68,30 @@ def is_word_char(char):
     return char.isalnum() or char == "_"
 
 
-def repository_files(root, exclude=()):
-    """Respect Git's ignore rules when available, otherwise walk the directory."""
+def ignore_spec(root, ignore_file=None):
+    """Patterns from the ignore file (default: .kgraphignore at the root), in .gitignore syntax."""
+    path = Path(ignore_file) if ignore_file else root / IGNORE_FILE
+    if ignore_file is None and not path.is_file():
+        return None
+    return pathspec.GitIgnoreSpec.from_lines(path.read_text(encoding="utf-8").splitlines())
+
+
+def repository_files(root, exclude=(), include=(), ignore_file=None):
+    """Respect Git's ignore rules when available, otherwise walk the directory.
+
+    Paths matched by the repository's .kgraphignore (or ignore_file) are skipped. include and
+    exclude are regular expressions searched in each repository-relative POSIX path: with any
+    include, a path must match one of them; a path matching any exclude is skipped.
+    """
+    include = [re.compile(pattern) for pattern in include]
+    exclude = [re.compile(pattern) for pattern in exclude]
+    ignored = ignore_spec(root, ignore_file)
+
+    def wanted(relative):
+        return (not include or any(pattern.search(relative) for pattern in include)) \
+            and not any(pattern.search(relative) for pattern in exclude) \
+            and not (ignored and ignored.match_file(relative))
+
     try:
         result = subprocess.run(
             ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
@@ -88,7 +111,7 @@ def repository_files(root, exclude=()):
     return sorted(
         path for path in paths
         if not any(part in SKIP_DIRS for part in path.relative_to(root).parts)
-        and not any(fnmatchcase(path.relative_to(root).as_posix(), pattern) for pattern in exclude)
+        and wanted(path.relative_to(root).as_posix())
         and not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root)
     )
 
@@ -229,7 +252,8 @@ def find_terms(text, index, longest):
                     yield key, boundaries, word.start(), end
 
 
-def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, include_weak=False):
+def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, include_weak=False,
+             include=(), ignore_file=None):
     """Return the graph store and a report of skipped ambiguous terms."""
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
@@ -256,7 +280,7 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
         if normalized:
             targets[normalized[0]][normalized[1]][kind].setdefault(path, (id_, line, name))
 
-    for path in repository_files(root, exclude):
+    for path in repository_files(root, exclude, include, ignore_file):
         suffix = path.suffix.lower()
         if path.resolve() == output or suffix not in DOCUMENTS | DATA | ASSETS | LANGUAGES.keys():
             continue
@@ -361,8 +385,9 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
     return store, report
 
 
-def build_graph(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, include_weak=False):
-    return generate(root, output, exclude, max_target_files, include_weak)[0]
+def build_graph(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, include_weak=False,
+                include=(), ignore_file=None):
+    return generate(root, output, exclude, max_target_files, include_weak, include, ignore_file)[0]
 
 
 def verify_graph(store, root):

@@ -9,6 +9,7 @@ description = "Evidence-backed repository knowledge graphs"
 requires-python = ">=3.10"
 dependencies = [
     "llama-index-core>=0.14.26,<0.15",
+    "pathspec>=0.12,<2",
     "tree-sitter-language-pack==0.13.0",
 ]
 

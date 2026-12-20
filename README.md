@@ -18,7 +18,9 @@ k-graph /path/to/My-First-Board-Game --output knowledge-graph.json --verify
 
 | Option | Effect |
 |---|---|
-| `--exclude GLOB` | Skip repository-relative paths matching `GLOB` (repeatable; `*` also matches `/`, so `data/*` skips everything under `data/`). |
+| `--ignore-file PATH` | Use this file's `.gitignore`-style patterns instead of the repository's `.kgraphignore` (see below). |
+| `--include REGEX` | Scan only files whose repository-relative path (for example `docs/rules.md`) matches `REGEX` anywhere. Repeatable; a path needs to match one. Anchor with `^` for a directory: `--include '^(docs\|src)/'`. |
+| `--exclude REGEX` | Skip files whose repository-relative path matches `REGEX` anywhere, for example `'^vendor/'` or `'\.min\.js$'`. Repeatable; applied after `--include`. |
 | `--max-target-files N` | Don't link a term defined in more than `N` files of one kind (default 5). Skipped terms are printed. |
 | `--include-weak` | Also link lone prose words, such as "first" to a `First()` method. Noisy. |
 | `--verify` | Instead of generating, re-check an existing `--output` graph against the repository. Exits 1 and lists every stale or unverifiable entry. |
@@ -35,6 +37,27 @@ for source, edge, target in graph.get_triplets(relation_names=["mentions", "link
 
 Re-run after changes; the graph is rebuilt from the current files, so deleted
 files and obsolete edges disappear. The output itself is excluded from the scan.
+
+### Choosing what to scan
+
+Git-ignored files are always skipped. To skip more, commit a `.kgraphignore` file at the
+repository root. It uses `.gitignore` syntax: a trailing `/` matches a directory, a leading
+`/` anchors a pattern at the root, `!` re-includes a path, and `#` starts a comment.
+Only the root `.kgraphignore` is read.
+
+```gitignore
+# Unity metadata and generated folders
+*.meta
+/Library/
+obj/
+# Third-party content
+/Assets/Samples/
+```
+
+For a one-off run, `--include` and `--exclude` filter with regular expressions as well.
+Large data sets dominate a graph, because every JSON or YAML key is a node. Ignoring them
+keeps the graph small, but documents then no longer link to the ignored files. `--verify`
+needs no filters, since it checks only what the graph contains.
 Run `python -m unittest discover -s tests -v` to run the tests.
 
 ## Explore a graph
@@ -43,17 +66,23 @@ Run `python -m unittest discover -s tests -v` to run the tests.
 k-graph-explore knowledge-graph.json --repository /path/to/My-First-Board-Game
 ```
 
-This opens a small read-only web app at `http://127.0.0.1:8765/`:
+This opens a small read-only web app at `http://127.0.0.1:8765/`. The graph must be one
+built from the `--repository` folder (`k-graph <folder> --output <graph>`): `--repository`
+only tells the explorer where to read source lines from. If the graph's files aren't in that
+folder, the explorer prints a warning and shows it in the header.
 
 - **Overview** (click "k-graph explorer" in the header): an animated force-directed graph of
   the most-referenced nodes, sized by number of references (`mentions` and `links_to`
   edges) and colored by category. Drag nodes to move and pin them, drag the background to
   pan, scroll to zoom. Click a node to highlight its neighbours and list its connections in a
-  pane on the right; click a connection to move to it. Choose how many nodes to show,
+  pane on the right. Click a connection to centre the view on it at the current zoom; one the
+  overview left out is added beside the node you came from. **Back** in the pane returns to
+  the previous node. Choose how many nodes to show,
   include `contains` edges, or switch to a layered layout (documents on one side, what they
   reference on the other; without `contains` edges the reference graph is acyclic).
 - **Search and filters** (left): search names, titles and paths, filter by node type, and
-  limit search and the overview to Docs, Code, Data or Assets.
+  limit search and the overview to Docs, Code, Data or Assets. The button beside the search
+  box collapses the panel.
 - **Details** ("Open details and source"): a node's neighbourhood, its source lines or
   artwork preview, and every edge with its evidence. Filter mentions by match kind, and click
   a cited line to show it in the source pane.
@@ -97,7 +126,7 @@ jobs:
         with:
           output: ${{ runner.temp }}/knowledge-graph.json
           # exclude: |
-          #   vendor/*
+          #   ^vendor/
       - uses: actions/upload-artifact@v7
         with:
           name: knowledge-graph
@@ -106,7 +135,8 @@ jobs:
           retention-days: 14
 ```
 
-Inputs: `repository` (default `.`), `output`, `exclude` (newline-separated globs),
+Inputs: `repository` (default `.`), `output`, `include` and `exclude` (newline-separated
+regular expressions),
 `max-target-files`, and `include-weak` (`"true"` to enable). Inputs reach the shell
 through environment variables, not template expansion. The job needs only
 `contents: read`; the graph is uploaded as an artifact and never committed back.

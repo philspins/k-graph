@@ -34,6 +34,23 @@ class ExplorerTests(unittest.TestCase):
             generate_main([str(self.root), "--output", str(self.graph)])
         self.index = GraphIndex(self.graph, self.root)
 
+    def test_reports_files_missing_from_the_repository(self):
+        self.assertEqual(self.index.stats()["missing_files"], 0)
+        other = self.root.parent / "other"
+        other.mkdir()
+        wrong = GraphIndex(self.graph, other)
+        self.assertEqual(wrong.stats()["missing_files"], wrong.stats()["files"])
+        self.assertGreater(wrong.stats()["files"], 0)
+
+    def test_main_rejects_a_repository_that_is_not_a_directory(self):
+        from contextlib import redirect_stderr
+        from k_graph.explore import main as explore_main
+        stderr = io.StringIO()
+        with self.assertRaises(SystemExit) as raised, redirect_stderr(stderr):
+            explore_main([str(self.graph), "--repository", str(self.root) + '"', "--no-browser"])
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn("Remove the trailing backslash", stderr.getvalue())
+
     def test_search_ranks_exact_names_first_and_filters_by_label(self):
         results = self.index.search("damagerules")["results"]
         self.assertEqual(results[0]["id"], "symbol:src/DamageRules.cs:1:DamageRules")

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 import webbrowser
 from collections import Counter, defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +52,11 @@ class GraphIndex:
                 self.weights[edge["target_id"]] += 1
         self.categories = {node_id: category(node) for node_id, node in self.nodes.items()}
         self._lines = {}
+        # A graph explored against the wrong --repository looks plausible but shows the wrong files.
+        self.missing_files = sorted(
+            path for path in self.paths
+            if self.repository and not (self.repository / path).is_file()
+        )
 
     def stats(self):
         mentions = [edge for edge in self.edges if edge["label"] == "mentions"]
@@ -62,6 +68,8 @@ class GraphIndex:
             "edge_labels": Counter(edge["label"] for edge in self.edges),
             "match_kinds": Counter(edge["properties"].get("match", "unknown") for edge in mentions),
             "repository": self.repository is not None,
+            "files": len(self.paths),
+            "missing_files": len(self.missing_files),
         }
 
     def summary(self, node_id):
@@ -244,12 +252,25 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
+    if args.repository is not None and not args.repository.is_dir():
+        hint = ""
+        if '"' in str(args.repository):
+            # Windows PowerShell 5.1 quotes an argument with spaces, so a trailing backslash
+            # escapes the closing quote: '..\My Repo\' arrives as ..\My Repo" plus the
+            # arguments after it.
+            hint = "\nRemove the trailing backslash from the --repository path."
+        parser.exit(1, f"k-graph-explore: --repository is not a directory: {args.repository}{hint}\n")
     try:
         index = GraphIndex(args.graph, args.repository)
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph-explore: {error}\n")
     server = ThreadingHTTPServer((args.host, args.port), make_handler(index))
     url = f"http://{args.host}:{server.server_address[1]}/"
+    if index.missing_files:
+        print(f"k-graph-explore: warning: {len(index.missing_files)} of {len(index.paths)} files in "
+              f"{args.graph} are not in {index.repository} (first: {index.missing_files[0]}). "
+              "Was the graph built from another repository? "
+              "Build it with: k-graph <repository> --output <graph>", file=sys.stderr)
     print(f"Exploring {len(index.nodes)} nodes and {len(index.edges)} edges at {url} (Ctrl+C to stop)")
     if not args.no_browser:
         webbrowser.open(url)

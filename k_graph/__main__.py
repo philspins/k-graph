@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -8,12 +9,27 @@ from llama_index.core.graph_stores import SimplePropertyGraphStore
 from .graph import MAX_TARGET_FILES, generate, verify_graph
 
 
+def regex(pattern):
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        raise argparse.ArgumentTypeError(f"invalid regular expression {pattern!r}: {error}") from None
+    return pattern
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Generate an evidence-backed repository knowledge graph.")
     parser.add_argument("repository", type=Path, help="Local repository to scan")
     parser.add_argument("--output", type=Path, default=Path("knowledge-graph.json"))
-    parser.add_argument("--exclude", action="append", default=[], metavar="GLOB",
-                        help="Skip repository-relative paths matching GLOB (repeatable; * also matches /)")
+    parser.add_argument("--include", action="append", default=[], type=regex, metavar="REGEX",
+                        help="Scan only repository-relative paths (like docs/rules.md) that REGEX "
+                             "matches anywhere, e.g. '^(docs|src)/' (repeatable: any may match)")
+    parser.add_argument("--exclude", action="append", default=[], type=regex, metavar="REGEX",
+                        help="Skip repository-relative paths that REGEX matches anywhere, "
+                             "e.g. '^vendor/' or '\\.min\\.js$' (repeatable; applied after --include)")
+    parser.add_argument("--ignore-file", type=Path, metavar="PATH",
+                        help="Skip paths matching this file's .gitignore-style patterns "
+                             "(default: .kgraphignore at the repository root, if present)")
     parser.add_argument("--max-target-files", type=int, default=MAX_TARGET_FILES, metavar="N",
                         help="Do not link a term defined in more than N files of one kind "
                              f"(default {MAX_TARGET_FILES})")
@@ -33,11 +49,13 @@ def main(argv=None):
             print(f"Verified {len(graph.graph.nodes)} nodes and {len(graph.graph.triplets)} edges")
             return
         graph, report = generate(args.repository, args.output, args.exclude, args.max_target_files,
-                                 args.include_weak)
+                                 args.include_weak, args.include, args.ignore_file)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         data = json.loads(graph.graph.model_dump_json())
         data["triplets"].sort()
-        args.output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        # LF on every OS, so the same repository gives byte-identical output.
+        args.output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8", newline="\n")
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph: {error}\n")
     print(f"Wrote {len(graph.get())} nodes and {len(graph.graph.triplets)} edges to {args.output}")

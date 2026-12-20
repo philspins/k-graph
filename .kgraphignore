@@ -1,0 +1,3 @@
+# Paths k-graph skips, in .gitignore syntax (see README.md).
+# Vendored, minified third-party code.
+/k_graph/static/

@@ -215,9 +215,40 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(verify_graph(graph, self.root), [])
 
     def test_exclude_patterns_skip_paths(self):
-        graph = build_graph(self.root, exclude=["data/*"])
+        graph = build_graph(self.root, exclude=[r"^data/"])
         self.assertNotIn("file:data/combat.json", graph.graph.nodes)
         self.assertIn("file:src/combat.py", graph.graph.nodes)
+
+    def test_include_patterns_limit_paths_and_exclude_wins(self):
+        graph = build_graph(self.root, include=[r"^(docs|src)/"], exclude=[r"\.py$"])
+        paths = {node.properties["path"] for node in graph.graph.nodes.values()}
+        self.assertTrue(paths)
+        self.assertTrue(all(path.startswith("docs/") for path in paths), paths)
+        self.assertEqual(verify_graph(graph, self.root), [])
+
+    def test_kgraphignore_skips_paths_with_gitignore_syntax(self):
+        self.write(".kgraphignore", "# generated data\n/data/\n*.py\n!src/keep.py\n")
+        self.write("src/keep.py", "def kept():\n    pass\n")
+        self.write("lib/data/inner.json", '{"inner": 1}\n')
+        paths = {node.properties["path"] for node in build_graph(self.root).graph.nodes.values()}
+        self.assertNotIn("data/combat.json", paths)
+        self.assertNotIn("src/combat.py", paths)
+        self.assertIn("src/keep.py", paths)
+        self.assertIn("lib/data/inner.json", paths)  # a leading / anchors at the root
+        self.assertIn("docs/rules.md", paths)
+
+    def test_ignore_file_option_replaces_kgraphignore(self):
+        self.write(".kgraphignore", "*.md\n")
+        other = Path(self.root.parent) / "custom-ignore"
+        other.write_text("data/\n", encoding="utf-8")
+        paths = {node.properties["path"] for node in
+                 build_graph(self.root, ignore_file=other).graph.nodes.values()}
+        self.assertIn("docs/rules.md", paths)
+        self.assertNotIn("data/combat.json", paths)
+
+    def test_cli_rejects_invalid_regex(self):
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            main([str(self.root), "--exclude", "("])
 
     def test_verify_detects_stale_evidence(self):
         graph = build_graph(self.root)
