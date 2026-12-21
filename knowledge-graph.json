@@ -39,7 +39,7 @@
       "name": "file:docs/HANDOFF.md",
       "properties": {
         "category": "doc",
-        "end_line": 84,
+        "end_line": 86,
         "path": "docs/HANDOFF.md",
         "start_line": 1
       }
@@ -334,10 +334,10 @@
       "name": "section:docs/HANDOFF.md:17",
       "properties": {
         "category": "doc",
-        "end_line": 42,
+        "end_line": 43,
         "path": "docs/HANDOFF.md",
         "start_line": 17,
-        "text": "## Task 1: validate against the game repository: done\n\nDone:\n\n- Inventoried the repository's formats and compared them with the supported parsers.\n- Generated the graph from a fixed commit and verified it. Hand-checked rule sections that\n  link to the C# classes and enum members implementing them, at both ends.\n- Fixed what the real repository exposed: run time (did not finish in 10 minutes, now\n  about 13 seconds), noise from lone prose words and repeated data keys, matches inside\n  link destinations, missing C# declaration kinds, headings in code fences, YAML line\n  ranges past the end of file, and unlinked `Class.Member` references. Each fix has a\n  regression test using small generic fixtures, not game content.\n- Added `--verify` and made the action run it, so stale or unverifiable edges fail.\n- Ran the action's shell step locally against the checkout.\n\n- Added k-graph to the game repository's local CI script instead of a GitHub workflow,\n  because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).\n  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `af35da9` into a cached\n  venv, writes `docs/k-graph/knowledge-graph.json`, verifies it and prints the explorer\n  command; `--no-graph` skips it. `tools/knowledge-graph.ps1` rebuilds the graph and opens\n  the explorer. The game's `.kgraphignore` skips Unity metadata, generated folders and\n  third-party content. It passed there with the game's own tests (PR #158, not yet merged).\n\nTo update the game repository to a newer k-graph, change `k_graph_sha` in\n`tools/ci/k-graph-env.sh` after reviewing the new commit's dependencies and network access.\n",
+        "text": "## Task 1: validate against the game repository: done\n\nDone:\n\n- Inventoried the repository's formats and compared them with the supported parsers.\n- Generated the graph from a fixed commit and verified it. Hand-checked rule sections that\n  link to the C# classes and enum members implementing them, at both ends.\n- Fixed what the real repository exposed: run time (did not finish in 10 minutes, now\n  about 13 seconds), noise from lone prose words and repeated data keys, matches inside\n  link destinations, missing C# declaration kinds, headings in code fences, YAML line\n  ranges past the end of file, and unlinked `Class.Member` references. Each fix has a\n  regression test using small generic fixtures, not game content.\n- Added `--verify` and made the action run it, so stale or unverifiable edges fail.\n- Ran the action's shell step locally against the checkout.\n\n- Added k-graph to the game repository's local CI script instead of a GitHub workflow,\n  because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).\n  `tools/ci/run-local-ci.sh` installs k-graph from this repository's main branch into a\n  cached venv (`~/.cache/k-graph/main`, updated when main moves on), writes\n  `docs/k-graph/knowledge-graph.json`, verifies it and prints the explorer\n  command; `--no-graph` skips it. `tools/knowledge-graph.ps1` rebuilds the graph and opens\n  the explorer. The game's `.kgraphignore` skips Unity metadata, generated folders and\n  third-party content. It passed there with the game's own tests (PR #158, not yet merged).\n\nThe game repository runs whatever is on main here, so review new dependencies and network\naccess before pushing to main.\n",
         "title": "Task 1: validate against the game repository: done"
       }
     },
@@ -354,55 +354,55 @@
         "title": "Context"
       }
     },
-    "section:docs/HANDOFF.md:43": {
+    "section:docs/HANDOFF.md:44": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/HANDOFF.md:43",
+      "name": "section:docs/HANDOFF.md:44",
       "properties": {
         "category": "doc",
-        "end_line": 50,
+        "end_line": 51,
         "path": "docs/HANDOFF.md",
-        "start_line": 43,
+        "start_line": 44,
         "text": "## CI\n\nGitHub Actions workflows are disabled in this repository and in the game repository\n(2026-12-20) because the Actions budget is used up. Run `python -m unittest discover -s tests`\nlocally before pushing. Re-enable with `gh workflow enable \"Knowledge graph\"` when the\nbudget allows. The README's workflow example still works for repositories with Actions\nminutes available.\n",
         "title": "CI"
       }
     },
-    "section:docs/HANDOFF.md:51": {
+    "section:docs/HANDOFF.md:52": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/HANDOFF.md:51",
+      "name": "section:docs/HANDOFF.md:52",
       "properties": {
         "category": "doc",
-        "end_line": 59,
+        "end_line": 60,
         "path": "docs/HANDOFF.md",
-        "start_line": 51,
+        "start_line": 52,
         "text": "## Task 2: AI Counsel design review: open\n\nThe Counsel was run locally three times with the only available model (a small reasoning\nmodel on CPU, local Ollama only, nothing sent off the machine) and produced no usable\nreview. See [VALIDATION.md](VALIDATION.md#task-2-ai-counsel-design-review-attempted-not-completed).\nBefore retrying, the owner needs to authorize a stronger local model or cloud providers.\nThen submit the design brief, record the mode and findings, and validate each actionable\nfinding against the code with tests, as the original task describes.\n",
         "title": "Task 2: AI Counsel design review: open"
       }
     },
-    "section:docs/HANDOFF.md:60": {
+    "section:docs/HANDOFF.md:61": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/HANDOFF.md:60",
+      "name": "section:docs/HANDOFF.md:61",
       "properties": {
         "category": "doc",
-        "end_line": 69,
+        "end_line": 70,
         "path": "docs/HANDOFF.md",
-        "start_line": 60,
+        "start_line": 61,
         "text": "## Explorer\n\n`k-graph-explore graph.json --repository <repo>` serves a local, read-only web app: a\nforce-directed overview of the most-referenced nodes (drag, pan, zoom, category filters,\na connections pane), and detail pages with evidence checks, source lines and artwork\npreviews. It uses a vendored copy of force-graph 1.52.1 (MIT, `k_graph/static/`) taken from\nthe npm registry tarball.\nThe explorer's View menu also has an Ontology view (domains \u203a sub-domains \u203a types \u203a\nentities, drawn as nested groups).\n",
         "title": "Explorer"
       }
     },
-    "section:docs/HANDOFF.md:70": {
+    "section:docs/HANDOFF.md:71": {
       "embedding": null,
       "label": "section",
-      "name": "section:docs/HANDOFF.md:70",
+      "name": "section:docs/HANDOFF.md:71",
       "properties": {
         "category": "doc",
-        "end_line": 84,
+        "end_line": 86,
         "path": "docs/HANDOFF.md",
-        "start_line": 70,
-        "text": "## Ontology and agent memory\n\n- `k_graph/ontology.py` (`k-graph-ontology`) groups nodes into domains and sub-domains (a\n  size-balanced split of the folder tree) and types (symbol kind, test, document section,\n  data key, asset kind). It is deterministic and uses no model. Symbol nodes now record a\n  `kind`, so graphs need rebuilding to show symbol types.\n- `k_graph/memory.py` and `k_graph/mcp_server.py` (`k-graph-mcp`) serve the graph, the\n  ontology and agent notes to Claude Code over MCP (stdio, standard library only).\n  Notes are kept in `.k-graph/memory.jsonl`, anchored by path and name, and are flagged\n  stale when their anchors change. `k-graph-mcp --hook` is a SessionStart and\n  UserPromptSubmit hook that adds matching nodes and notes to the conversation. Tested with\n  Claude Code 2.1 in headless mode.\n- Not yet wired into the game repository: that needs the pin in\n  `tools/ci/k-graph-env.sh` updated, plus a `.mcp.json` entry pointing at the cached\n  install, and a decision whether to commit `.k-graph/memory.jsonl`.",
+        "start_line": 71,
+        "text": "## Ontology and agent memory\n\n- `k_graph/ontology.py` (`k-graph-ontology`) groups nodes into domains and sub-domains (a\n  size-balanced split of the folder tree) and types (symbol kind, test, document section,\n  data key, asset kind). It is deterministic and uses no model. Symbol nodes now record a\n  `kind`, so graphs need rebuilding to show symbol types.\n- `k_graph/memory.py` and `k_graph/mcp_server.py` (`k-graph-mcp`) serve the graph, the\n  ontology and agent notes to Claude Code over MCP (stdio, standard library only).\n  Notes are kept in `.k-graph/memory.jsonl`, anchored by path and name, and are flagged\n  stale when their anchors change. `k-graph-mcp --hook` is a SessionStart and\n  UserPromptSubmit hook that adds matching nodes and notes to the conversation. Tested with\n  Claude Code 2.1 in headless mode.\n- Wired into the game repository in PR #158: `.mcp.json` runs the server from\n  `~/.cache/k-graph/main` (as `python -m k_graph.mcp_server`, so an update does not hit a\n  locked `.exe`), `.claude/settings.json` adds the hooks, and `.k-graph/memory.jsonl` is\n  committed.",
         "title": "Ontology and agent memory"
       }
     },
@@ -9100,29 +9100,29 @@
       "source_id": "file:docs/HANDOFF.md",
       "target_id": "section:docs/HANDOFF.md:3"
     },
-    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:43": {
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:44": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/HANDOFF.md",
-      "target_id": "section:docs/HANDOFF.md:43"
+      "target_id": "section:docs/HANDOFF.md:44"
     },
-    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:51": {
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:52": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/HANDOFF.md",
-      "target_id": "section:docs/HANDOFF.md:51"
+      "target_id": "section:docs/HANDOFF.md:52"
     },
-    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:60": {
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:61": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/HANDOFF.md",
-      "target_id": "section:docs/HANDOFF.md:60"
+      "target_id": "section:docs/HANDOFF.md:61"
     },
-    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:70": {
+    "file:docs/HANDOFF.md_contains_section:docs/HANDOFF.md:71": {
       "label": "contains",
       "properties": {},
       "source_id": "file:docs/HANDOFF.md",
-      "target_id": "section:docs/HANDOFF.md:70"
+      "target_id": "section:docs/HANDOFF.md:71"
     },
     "file:docs/VALIDATION.md_contains_section:docs/VALIDATION.md:1": {
       "label": "contains",
@@ -14685,7 +14685,7 @@
     "section:docs/HANDOFF.md:17_mentions_file:.github/workflows/knowledge-graph.yml": {
       "label": "mentions",
       "properties": {
-        "line": 35,
+        "line": 36,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
@@ -14694,6 +14694,32 @@
       },
       "source_id": "section:docs/HANDOFF.md:17",
       "target_id": "file:.github/workflows/knowledge-graph.yml"
+    },
+    "section:docs/HANDOFF.md:17_mentions_symbol:k_graph/__main__.py:19:main": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 19,
+        "target_path": "k_graph/__main__.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:17",
+      "target_id": "symbol:k_graph/__main__.py:19:main"
+    },
+    "section:docs/HANDOFF.md:17_mentions_symbol:k_graph/explore.py:323:main": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 323,
+        "target_path": "k_graph/explore.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:17",
+      "target_id": "symbol:k_graph/explore.py:323:main"
     },
     "section:docs/HANDOFF.md:17_mentions_symbol:k_graph/mcp_server.py:138:tools": {
       "label": "mentions",
@@ -14721,10 +14747,36 @@
       "source_id": "section:docs/HANDOFF.md:17",
       "target_id": "symbol:k_graph/mcp_server.py:223:k-graph"
     },
-    "section:docs/HANDOFF.md:17_mentions_symbol:tests/test_ontology.py:49:docs": {
+    "section:docs/HANDOFF.md:17_mentions_symbol:k_graph/mcp_server.py:228:main": {
       "label": "mentions",
       "properties": {
         "line": 35,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 228,
+        "target_path": "k_graph/mcp_server.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:17",
+      "target_id": "symbol:k_graph/mcp_server.py:228:main"
+    },
+    "section:docs/HANDOFF.md:17_mentions_symbol:k_graph/ontology.py:277:main": {
+      "label": "mentions",
+      "properties": {
+        "line": 35,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 277,
+        "target_path": "k_graph/ontology.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:17",
+      "target_id": "symbol:k_graph/ontology.py:277:main"
+    },
+    "section:docs/HANDOFF.md:17_mentions_symbol:tests/test_ontology.py:49:docs": {
+      "label": "mentions",
+      "properties": {
+        "line": 36,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 49,
@@ -14783,238 +14835,238 @@
       "source_id": "section:docs/HANDOFF.md:3",
       "target_id": "symbol:tests/test_graph.py:136:mentions"
     },
-    "section:docs/HANDOFF.md:43_mentions_file:.github/workflows/knowledge-graph.yml": {
+    "section:docs/HANDOFF.md:44_mentions_file:.github/workflows/knowledge-graph.yml": {
       "label": "mentions",
       "properties": {
-        "line": 47,
+        "line": 48,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": ".github/workflows/knowledge-graph.yml",
         "text": "Knowledge graph"
       },
-      "source_id": "section:docs/HANDOFF.md:43",
+      "source_id": "section:docs/HANDOFF.md:44",
       "target_id": "file:.github/workflows/knowledge-graph.yml"
     },
-    "section:docs/HANDOFF.md:51_links_to_file:docs/VALIDATION.md": {
+    "section:docs/HANDOFF.md:52_links_to_file:docs/VALIDATION.md": {
       "label": "links_to",
       "properties": {
-        "line": 55,
+        "line": 56,
         "path": "docs/HANDOFF.md",
         "text": "](VALIDATION.md#task-2-ai-counsel-design-review-attempted-not-completed)"
       },
-      "source_id": "section:docs/HANDOFF.md:51",
+      "source_id": "section:docs/HANDOFF.md:52",
       "target_id": "file:docs/VALIDATION.md"
     },
-    "section:docs/HANDOFF.md:60_mentions_file:k_graph/explore.py": {
+    "section:docs/HANDOFF.md:61_mentions_file:k_graph/explore.py": {
       "label": "mentions",
       "properties": {
-        "line": 62,
+        "line": 63,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": "k_graph/explore.py",
         "text": "explore"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "file:k_graph/explore.py"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:action.yml:4:repository": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:action.yml:4:repository": {
       "label": "mentions",
       "properties": {
-        "line": 62,
+        "line": 63,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 4,
         "target_path": "action.yml",
         "text": "repository"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:action.yml:4:repository"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:k_graph/explore.py:105:ontology_view": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:k_graph/explore.py:105:ontology_view": {
       "label": "mentions",
       "properties": {
-        "line": 67,
+        "line": 68,
         "match": "phrase",
         "path": "docs/HANDOFF.md",
         "target_line": 105,
         "target_path": "k_graph/explore.py",
         "text": "Ontology view"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:k_graph/explore.py:105:ontology_view"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:k_graph/explore.py:74:repository": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:k_graph/explore.py:74:repository": {
       "label": "mentions",
       "properties": {
-        "line": 62,
+        "line": 63,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 74,
         "target_path": "k_graph/explore.py",
         "text": "repository"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:k_graph/explore.py:74:repository"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:k_graph/mcp_server.py:223:k-graph": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:k_graph/mcp_server.py:223:k-graph": {
       "label": "mentions",
       "properties": {
-        "line": 62,
+        "line": 63,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 223,
         "target_path": "k_graph/mcp_server.py",
         "text": "k-graph"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:k_graph/mcp_server.py:223:k-graph"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:k_graph/mcp_server.py:44:readOnly": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:k_graph/mcp_server.py:44:readOnly": {
       "label": "mentions",
       "properties": {
-        "line": 62,
+        "line": 63,
         "match": "identifier",
         "path": "docs/HANDOFF.md",
         "target_line": 44,
         "target_path": "k_graph/mcp_server.py",
         "text": "read-only"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:k_graph/mcp_server.py:44:readOnly"
     },
-    "section:docs/HANDOFF.md:60_mentions_symbol:k_graph/memory.py:286:source_lines": {
+    "section:docs/HANDOFF.md:61_mentions_symbol:k_graph/memory.py:286:source_lines": {
       "label": "mentions",
       "properties": {
-        "line": 64,
+        "line": 65,
         "match": "phrase",
         "path": "docs/HANDOFF.md",
         "target_line": 286,
         "target_path": "k_graph/memory.py",
         "text": "source lines"
       },
-      "source_id": "section:docs/HANDOFF.md:60",
+      "source_id": "section:docs/HANDOFF.md:61",
       "target_id": "symbol:k_graph/memory.py:286:source_lines"
     },
-    "section:docs/HANDOFF.md:70_mentions_file:k_graph/mcp_server.py": {
+    "section:docs/HANDOFF.md:71_mentions_file:k_graph/mcp_server.py": {
       "label": "mentions",
       "properties": {
-        "line": 76,
+        "line": 77,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": "k_graph/mcp_server.py",
         "text": "mcp_server"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "file:k_graph/mcp_server.py"
     },
-    "section:docs/HANDOFF.md:70_mentions_file:k_graph/memory.py": {
+    "section:docs/HANDOFF.md:71_mentions_file:k_graph/memory.py": {
       "label": "mentions",
       "properties": {
-        "line": 76,
+        "line": 77,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": "k_graph/memory.py",
         "text": "memory"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "file:k_graph/memory.py"
     },
-    "section:docs/HANDOFF.md:70_mentions_file:k_graph/ontology.py": {
+    "section:docs/HANDOFF.md:71_mentions_file:k_graph/ontology.py": {
       "label": "mentions",
       "properties": {
-        "line": 72,
+        "line": 73,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 1,
         "target_path": "k_graph/ontology.py",
         "text": "ontology"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "file:k_graph/ontology.py"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/explore.py:15:data_key": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/__main__.py:19:main": {
       "label": "mentions",
       "properties": {
-        "line": 74,
+        "line": 84,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 19,
+        "target_path": "k_graph/__main__.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/__main__.py:19:main"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/explore.py:15:data_key": {
+      "label": "mentions",
+      "properties": {
+        "line": 75,
         "match": "phrase",
         "path": "docs/HANDOFF.md",
         "target_line": 15,
         "target_path": "k_graph/explore.py",
         "text": "data key"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:k_graph/explore.py:15:data_key"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/explore.py:93:ontology": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/explore.py:323:main": {
       "label": "mentions",
       "properties": {
-        "line": 72,
+        "line": 84,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 323,
+        "target_path": "k_graph/explore.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/explore.py:323:main"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/explore.py:93:ontology": {
+      "label": "mentions",
+      "properties": {
+        "line": 73,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 93,
         "target_path": "k_graph/explore.py",
         "text": "ontology"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:k_graph/explore.py:93:ontology"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/mcp_server.py:138:tools": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/mcp_server.py:207:hook": {
       "label": "mentions",
       "properties": {
-        "line": 83,
-        "match": "code",
-        "path": "docs/HANDOFF.md",
-        "target_line": 138,
-        "target_path": "k_graph/mcp_server.py",
-        "text": "tools"
-      },
-      "source_id": "section:docs/HANDOFF.md:70",
-      "target_id": "symbol:k_graph/mcp_server.py:138:tools"
-    },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/mcp_server.py:207:hook": {
-      "label": "mentions",
-      "properties": {
-        "line": 79,
+        "line": 80,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 207,
         "target_path": "k_graph/mcp_server.py",
         "text": "hook"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:k_graph/mcp_server.py:207:hook"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/mcp_server.py:223:k-graph": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/mcp_server.py:223:k-graph": {
       "label": "mentions",
       "properties": {
-        "line": 72,
+        "line": 73,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 223,
         "target_path": "k_graph/mcp_server.py",
         "text": "k_graph"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:k_graph/mcp_server.py:223:k-graph"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/mcp_server.py:224:SessionStart": {
-      "label": "mentions",
-      "properties": {
-        "line": 79,
-        "match": "identifier",
-        "path": "docs/HANDOFF.md",
-        "target_line": 224,
-        "target_path": "k_graph/mcp_server.py",
-        "text": "SessionStart"
-      },
-      "source_id": "section:docs/HANDOFF.md:70",
-      "target_id": "symbol:k_graph/mcp_server.py:224:SessionStart"
-    },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/mcp_server.py:224:UserPromptSubmit": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/mcp_server.py:224:SessionStart": {
       "label": "mentions",
       "properties": {
         "line": 80,
@@ -15022,35 +15074,74 @@
         "path": "docs/HANDOFF.md",
         "target_line": 224,
         "target_path": "k_graph/mcp_server.py",
-        "text": "UserPromptSubmit"
+        "text": "SessionStart"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
-      "target_id": "symbol:k_graph/mcp_server.py:224:UserPromptSubmit"
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/mcp_server.py:224:SessionStart"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:k_graph/memory.py:363:ontology": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/mcp_server.py:224:UserPromptSubmit": {
       "label": "mentions",
       "properties": {
-        "line": 72,
+        "line": 81,
+        "match": "identifier",
+        "path": "docs/HANDOFF.md",
+        "target_line": 224,
+        "target_path": "k_graph/mcp_server.py",
+        "text": "UserPromptSubmit"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/mcp_server.py:224:UserPromptSubmit"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/mcp_server.py:228:main": {
+      "label": "mentions",
+      "properties": {
+        "line": 84,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 228,
+        "target_path": "k_graph/mcp_server.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/mcp_server.py:228:main"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/memory.py:363:ontology": {
+      "label": "mentions",
+      "properties": {
+        "line": 73,
         "match": "code",
         "path": "docs/HANDOFF.md",
         "target_line": 363,
         "target_path": "k_graph/memory.py",
         "text": "ontology"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:k_graph/memory.py:363:ontology"
     },
-    "section:docs/HANDOFF.md:70_mentions_symbol:tests/test_graph.py:175:data_key": {
+    "section:docs/HANDOFF.md:71_mentions_symbol:k_graph/ontology.py:277:main": {
       "label": "mentions",
       "properties": {
-        "line": 74,
+        "line": 84,
+        "match": "code",
+        "path": "docs/HANDOFF.md",
+        "target_line": 277,
+        "target_path": "k_graph/ontology.py",
+        "text": "main"
+      },
+      "source_id": "section:docs/HANDOFF.md:71",
+      "target_id": "symbol:k_graph/ontology.py:277:main"
+    },
+    "section:docs/HANDOFF.md:71_mentions_symbol:tests/test_graph.py:175:data_key": {
+      "label": "mentions",
+      "properties": {
+        "line": 75,
         "match": "phrase",
         "path": "docs/HANDOFF.md",
         "target_line": 175,
         "target_path": "tests/test_graph.py",
         "text": "data key"
       },
-      "source_id": "section:docs/HANDOFF.md:70",
+      "source_id": "section:docs/HANDOFF.md:71",
       "target_id": "symbol:tests/test_graph.py:175:data_key"
     },
     "section:docs/VALIDATION.md:10_mentions_symbol:action.yml:13:exclude": {
@@ -16181,22 +16272,22 @@
     [
       "file:docs/HANDOFF.md",
       "contains",
-      "section:docs/HANDOFF.md:43"
+      "section:docs/HANDOFF.md:44"
     ],
     [
       "file:docs/HANDOFF.md",
       "contains",
-      "section:docs/HANDOFF.md:51"
+      "section:docs/HANDOFF.md:52"
     ],
     [
       "file:docs/HANDOFF.md",
       "contains",
-      "section:docs/HANDOFF.md:60"
+      "section:docs/HANDOFF.md:61"
     ],
     [
       "file:docs/HANDOFF.md",
       "contains",
-      "section:docs/HANDOFF.md:70"
+      "section:docs/HANDOFF.md:71"
     ],
     [
       "file:docs/VALIDATION.md",
@@ -19831,12 +19922,32 @@
     [
       "section:docs/HANDOFF.md:17",
       "mentions",
+      "symbol:k_graph/__main__.py:19:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:17",
+      "mentions",
+      "symbol:k_graph/explore.py:323:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:17",
+      "mentions",
       "symbol:k_graph/mcp_server.py:138:tools"
     ],
     [
       "section:docs/HANDOFF.md:17",
       "mentions",
       "symbol:k_graph/mcp_server.py:223:k-graph"
+    ],
+    [
+      "section:docs/HANDOFF.md:17",
+      "mentions",
+      "symbol:k_graph/mcp_server.py:228:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:17",
+      "mentions",
+      "symbol:k_graph/ontology.py:277:main"
     ],
     [
       "section:docs/HANDOFF.md:17",
@@ -19864,107 +19975,122 @@
       "symbol:tests/test_graph.py:136:mentions"
     ],
     [
-      "section:docs/HANDOFF.md:43",
+      "section:docs/HANDOFF.md:44",
       "mentions",
       "file:.github/workflows/knowledge-graph.yml"
     ],
     [
-      "section:docs/HANDOFF.md:51",
+      "section:docs/HANDOFF.md:52",
       "links_to",
       "file:docs/VALIDATION.md"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "file:k_graph/explore.py"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:action.yml:4:repository"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:k_graph/explore.py:105:ontology_view"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:k_graph/explore.py:74:repository"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:k_graph/mcp_server.py:223:k-graph"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:k_graph/mcp_server.py:44:readOnly"
     ],
     [
-      "section:docs/HANDOFF.md:60",
+      "section:docs/HANDOFF.md:61",
       "mentions",
       "symbol:k_graph/memory.py:286:source_lines"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "file:k_graph/mcp_server.py"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "file:k_graph/memory.py"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "file:k_graph/ontology.py"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:k_graph/__main__.py:19:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/explore.py:15:data_key"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:k_graph/explore.py:323:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/explore.py:93:ontology"
     ],
     [
-      "section:docs/HANDOFF.md:70",
-      "mentions",
-      "symbol:k_graph/mcp_server.py:138:tools"
-    ],
-    [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/mcp_server.py:207:hook"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/mcp_server.py:223:k-graph"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/mcp_server.py:224:SessionStart"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/mcp_server.py:224:UserPromptSubmit"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:k_graph/mcp_server.py:228:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:k_graph/memory.py:363:ontology"
     ],
     [
-      "section:docs/HANDOFF.md:70",
+      "section:docs/HANDOFF.md:71",
+      "mentions",
+      "symbol:k_graph/ontology.py:277:main"
+    ],
+    [
+      "section:docs/HANDOFF.md:71",
       "mentions",
       "symbol:tests/test_graph.py:175:data_key"
     ],

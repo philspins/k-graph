@@ -31,14 +31,15 @@ Done:
 
 - Added k-graph to the game repository's local CI script instead of a GitHub workflow,
   because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).
-  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `af35da9` into a cached
-  venv, writes `docs/k-graph/knowledge-graph.json`, verifies it and prints the explorer
+  `tools/ci/run-local-ci.sh` installs k-graph from this repository's main branch into a
+  cached venv (`~/.cache/k-graph/main`, updated when main moves on), writes
+  `docs/k-graph/knowledge-graph.json`, verifies it and prints the explorer
   command; `--no-graph` skips it. `tools/knowledge-graph.ps1` rebuilds the graph and opens
   the explorer. The game's `.kgraphignore` skips Unity metadata, generated folders and
   third-party content. It passed there with the game's own tests (PR #158, not yet merged).
 
-To update the game repository to a newer k-graph, change `k_graph_sha` in
-`tools/ci/k-graph-env.sh` after reviewing the new commit's dependencies and network access.
+The game repository runs whatever is on main here, so review new dependencies and network
+access before pushing to main.
 
 ## CI
 
@@ -79,6 +80,7 @@ entities, drawn as nested groups).
   stale when their anchors change. `k-graph-mcp --hook` is a SessionStart and
   UserPromptSubmit hook that adds matching nodes and notes to the conversation. Tested with
   Claude Code 2.1 in headless mode.
-- Not yet wired into the game repository: that needs the pin in
-  `tools/ci/k-graph-env.sh` updated, plus a `.mcp.json` entry pointing at the cached
-  install, and a decision whether to commit `.k-graph/memory.jsonl`.
+- Wired into the game repository in PR #158: `.mcp.json` runs the server from
+  `~/.cache/k-graph/main` (as `python -m k_graph.mcp_server`, so an update does not hit a
+  locked `.exe`), `.claude/settings.json` adds the hooks, and `.k-graph/memory.jsonl` is
+  committed.
