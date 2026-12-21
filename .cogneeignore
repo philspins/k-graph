@@ -1,0 +1,11 @@
+k_graph/static/
+.github/
+.venv/
+pyproject.toml
+LICENSE
+knowledge-graph.json
+game.json
+.kgraphignore
+.gitignore
+.cogneeignore
+k_graph.egg-info/
