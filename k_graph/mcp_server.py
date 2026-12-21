@@ -5,6 +5,7 @@ only the standard library. Claude Code starts it in the project folder:
 
     claude mcp add k-graph -- k-graph-mcp
 
+`k-graph-mcp install` sets this up (server, hooks, skills) and `k-graph-mcp doctor` checks it.
 `k-graph-mcp --hook` is a Claude Code hook command: on SessionStart it prints a short orientation,
 on UserPromptSubmit the graph nodes and saved notes that match names in the prompt. Claude Code
 adds what a hook prints to the conversation. `k-graph-mcp --print-config` prints both settings.
@@ -238,6 +239,11 @@ def config(repository):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in ("install", "uninstall", "doctor"):
+        from .install import main as setup  # imported here: the server and hooks start without it
+
+        raise SystemExit(setup(argv))
     parser = argparse.ArgumentParser(
         description="Serve a repository's k-graph knowledge graph and notes to coding agents over MCP (stdio).")
     parser.add_argument("--repository", type=Path,

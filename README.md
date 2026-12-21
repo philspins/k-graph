@@ -291,6 +291,39 @@ k-graph-mcp --print-config                       # the .mcp.json and hook settin
 | `reaffirm` | Record that a note still holds for its code as it is now, after checking it. Re-stamps the note's anchors; never edits its text. |
 | `rebuild` | Regenerate the graph from the current files, honouring `.kgraphignore`. |
 
+### Set up, remove and check
+
+```sh
+k-graph-mcp install            # show what will change, ask, then write it
+k-graph-mcp install --dry-run  # only show it
+k-graph-mcp install --global   # hooks, skills and CLAUDE.md in ~/.claude instead
+k-graph-mcp uninstall          # remove exactly what install added
+k-graph-mcp doctor             # check that it all works
+```
+
+`install` merges into what is already there and never replaces it: the `k-graph` entry in
+`.mcp.json`, the `SessionStart` and `UserPromptSubmit` hooks in `.claude/settings.local.json`,
+three [skills](#skills) in `.claude/skills/`, and a marked block in `CLAUDE.md`. It shows a diff and
+asks first (`--yes` skips the question; without a terminal it refuses unless `--yes` or `--dry-run`
+is given), and running it again changes nothing. It refuses to touch a settings file that is not
+valid JSON. With `--global` there is no `.mcp.json` change: register the server for every project with
+`claude mcp add --scope user k-graph -- k-graph-mcp`. Restart Claude Code afterwards.
+
+`doctor` exits 1 if the graph is missing or does not load, or the hook fails, and otherwise prints
+warnings for anything worth fixing: no build receipt, files changed since the build, notes that
+need a look or have no code hash, a server or hook or skill that is not set up, and unreadable lines
+in the notes file. It runs the configured `SessionStart` hook for real and checks that it prints.
+
+### Skills
+
+`install` copies three short skills for Claude Code:
+
+| Skill | Use |
+|---|---|
+| `kgraph-doc-sync` | Before finishing a task, call `related` on each changed file, update the documents that describe it, rebuild, and report documents left stale. |
+| `kgraph-memory` | When to save notes, how to anchor them, and what to do with notes marked changed, gone or unstamped. |
+| `kgraph-ontology` | Write a `.kgraph-ontology` file from `k-graph-ontology --brief`. |
+
 The server tells Claude when to use each tool: start with `overview` and `recall`, call
 `related` before changing a file, and `remember` lessons a later session would want.
 
