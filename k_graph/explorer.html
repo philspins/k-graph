@@ -136,7 +136,7 @@
   <section id="home">
     <div id="graph"></div>
     <div class="toolbar">
-      <label title="Graph: the most-referenced nodes. Ontology: nodes grouped into domains, sub-domains and types">View <select id="view"><option value="graph">Graph</option><option value="ontology">Ontology</option></select></label>
+      <label title="Graph: the most-referenced nodes. Ontology: nodes grouped into domains, sub-domains and types">View <select id="view"><option value="ontology">Ontology</option><option value="graph">Graph</option></select></label>
       <label>Nodes <select id="limit"><option>100</option><option selected>300</option><option>600</option><option>1000</option><option>2000</option></select></label>
       <label class="graph-only">Layout <select id="layout"><option value="" selected>Free</option><option value="lr">Layered: documents → targets</option></select></label>
       <label class="graph-only" title="File-to-section and file-to-symbol edges; these can form cycles, so they use the free layout"><input type="checkbox" id="contains"> Contains edges</label>
@@ -197,7 +197,7 @@ for (const [key, name] of Object.entries(CATEGORIES)) {
   $("#cats").append(el("label", { class: "cat" }, box, el("span", { class: "dot", style: `background:${colorOf(key)}` }), name));
   $("#legend").append(el("span", {}, el("span", { class: "dot", style: `background:${colorOf(key)}` }), " ", name));
 }
-$("#legend").append(el("span", {}, "Size = references · drag nodes · scroll to zoom · drag background to pan"));
+$("#legend").append(el("span", {}, "Size = references · drag nodes · scroll to zoom (in the ontology, zoom out to go up a level) · drag background to pan"));
 const categoryParam = () => [...active].join(",") || "none";
 
 api("/api/stats", {}).then((s) => {
@@ -205,7 +205,8 @@ api("/api/stats", {}).then((s) => {
   const kinds = Object.entries(s.match_kinds).map(([k, v]) => `${v} ${k}`).join(", ");
   const cats = Object.entries(CATEGORIES).map(([k, v]) => `${(s.categories[k] || 0).toLocaleString()} ${v.toLowerCase()}`).join(", ");
   $("#stats").textContent = `${s.nodes.toLocaleString()} nodes (${cats}) · ${s.edges.toLocaleString()} edges · mentions: ${kinds}` +
-    (s.repository ? " · evidence checked against repository" : " · no repository: source and evidence checks unavailable");
+    (s.repository ? " · evidence checked against repository" : " · no repository: source and evidence checks unavailable") +
+    (s.rules ? " · ontology named by rules" : "");
   if (s.missing_files) {
     $("#stats").textContent = `⚠ ${s.missing_files.toLocaleString()} of ${s.files.toLocaleString()} files in this graph ` +
       "are not in the --repository folder: was it built from another repository? · " + $("#stats").textContent;
@@ -249,6 +250,22 @@ function markActive() {
 }
 
 // ---------- Graph overview ----------
+const labelOf = (n) => {
+  const title = n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title;
+  return n.aggregate ? `${title} (${n.count.toLocaleString()})` : title;
+};
+// Label boxes drawn this frame, in graph coordinates. claimLabel reserves a box unless it
+// overlaps one already reserved; a forced label is always drawn.
+let nodeLabelBoxes = [];
+function claimLabel(boxes, x, y, w, h, force = false) {
+  const pad = h * 0.15;
+  const hit = boxes.some((b) => x < b.x + b.w + pad && b.x < x + w + pad && y < b.y + b.h && b.y < y + h);
+  if (hit && !force) return false;
+  boxes.push({ x, y, w, h });
+  return true;
+}
+// Half the width a node's label takes at zoom 1, for spacing ontology items apart.
+const footprint = (n) => Math.max(radiusOf(n), labelOf(n).length * 3.1);
 const NODE_SIZE = 1.3;
 let graph = null, graphNodes = new Map(), selectedId = null, highlight = new Set();
 const home = $("#home");
@@ -272,13 +289,16 @@ function ensureGraph() {
     .nodeCanvasObjectMode(() => "after")
     .nodeCanvasObject((n, ctx, scale) => {
       const big = n.degree >= labelThreshold;
-      if (!big && scale < 2.5 && n.id !== selectedId && !(highlight.size && highlight.has(n.id))) return;
+      const marked = n.id === selectedId || (highlight.size && highlight.has(n.id));
+      if (!big && scale < 2.5 && !marked) return;
       const size = 11 / scale;
       ctx.font = `${n.id === selectedId ? "bold " : ""}${size}px system-ui, sans-serif`;
+      const label = labelOf(n), width = ctx.measureText(label).width, top = n.y + radiusOf(n) + 1;
+      // A label that would overlap one already drawn this frame waits until the view is zoomed in.
+      if (!claimLabel(nodeLabelBoxes, n.x - width / 2, top, width, size, marked)) return;
       ctx.textAlign = "center"; ctx.textBaseline = "top";
       ctx.fillStyle = (!highlight.size || highlight.has(n.id)) ? css.getPropertyValue("--text").trim() : css.getPropertyValue("--muted").trim();
-      const title = n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title;
-      ctx.fillText(n.aggregate ? `${title} (${n.count.toLocaleString()})` : title, n.x, n.y + radiusOf(n) + 1);
+      ctx.fillText(label, n.x, top);
     })
     .linkColor((l) => {
       const on = highlight.size && highlight.has(l.source.id ?? l.source) && highlight.has(l.target.id ?? l.target);
@@ -294,7 +314,8 @@ function ensureGraph() {
     .onNodeClick((n) => n.aggregate ? drill(n) : goTo(n.id, { center: false }))
     .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; })
     .onBackgroundClick(() => clearSelection())
-    .onRenderFramePre((ctx, scale) => drawHulls(ctx, scale, false))
+    .onZoom(zoomed)
+    .onRenderFramePre((ctx, scale) => { nodeLabelBoxes = []; drawHulls(ctx, scale, false); })
     .onRenderFramePost((ctx, scale) => drawHulls(ctx, scale, true))
     .warmupTicks(120)
     .cooldownTicks(200);
@@ -332,25 +353,41 @@ async function loadGraph() {
   collide = ontology && ontoLevel !== "entity";
   $("#layout").disabled = contains;
   g.dagMode(contains || ontology ? null : $("#layout").value || null);
-  fitted = false;
-  g.onEngineStop(() => { if (!fitted) { fitted = true; g.zoomToFit(400, fitPadding()); } });
+  fitted = false; fitZoom = null;
+  g.onEngineStop(() => { if (!fitted) { fitted = true; fitView(400, token); } });
   g.graphData({ nodes: data.nodes, links: data.links });
-  setTimeout(() => { if (!fitted && token === loadToken) g.zoomToFit(0, fitPadding()); }, 300);
+  setTimeout(() => { if (!fitted && token === loadToken) fitView(0, token); }, 300);
   $("#graph-count").textContent = ontology && ontoLevel !== "entity"
     ? `${data.nodes.length} ${LEVEL_NAMES[ontoLevel].toLowerCase()} · ${data.total.toLocaleString()} entities`
     : `${data.nodes.length} of ${data.total.toLocaleString()} nodes · ${data.links.length} edges`;
   if (selectedId && !graphNodes.has(selectedId)) clearSelection();
 }
 for (const id of ["#limit", "#layout", "#contains"]) $(id).addEventListener("change", loadGraph);
-$("#fit").addEventListener("click", () => graph && graph.zoomToFit(400, fitPadding()));
+$("#fit").addEventListener("click", () => graph && fitView(400, loadToken));
+
+// Fit the view, then remember the zoom it settled at: zooming out well past it climbs a level.
+let fitZoom = null;
+function fitView(ms, token) {
+  fitZoom = null;
+  graph.zoomToFit(ms, fitPadding());
+  setTimeout(() => { if (token === loadToken) fitZoom = graph.zoom(); }, ms + 60);
+}
+// In the ontology view, zooming out to under half the fitted zoom shows the level above, with
+// the current scope among its siblings (the server widens the scope), up to the domains.
+function zoomed({ k }) {
+  if (view !== "ontology" || ontoLevel === "domain" || !fitZoom || k >= fitZoom * 0.5) return;
+  fitZoom = null;
+  showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(ontoLevel) - 1], ontoScope);
+}
 
 // ---------- Ontology view: domains › sub-domains › types › entities ----------
 // Ontology groups have titles above their outlines: leave room for them.
 const fitPadding = () => view === "ontology" ? 90 : 40;
 const LEVEL_NAMES = { domain: "Domains", subdomain: "Sub-domains", type: "Types", entity: "Entities" };
 const LEVEL_ORDER = Object.keys(LEVEL_NAMES);
-let view = "graph", ontoLevel = "domain", ontoScope = null, ontoCrumbs = [], anchors = new Map();
-try { if (localStorage.getItem("k-graph.view") === "ontology") view = "ontology"; } catch (e) { /* storage blocked */ }
+// The ontology view is the default; a viewer who picked the graph view keeps it.
+let view = "ontology", ontoLevel = "domain", ontoScope = null, ontoCrumbs = [], anchors = new Map();
+try { if (localStorage.getItem("k-graph.view") === "graph") view = "graph"; } catch (e) { /* storage blocked */ }
 $("#view").value = view;
 $("#view").addEventListener("change", () => {
   view = $("#view").value;
@@ -376,30 +413,53 @@ function renderLevels() {
   $("#levels").replaceChildren(el("div", { class: "lvls" }, levels.flat()), el("div", { class: "scope muted" }, scope.flat()));
 }
 
-// Each group (an item's parent, or an entity's type) gets an anchor; groups are packed in rows.
+// Pack circles of the given radii in rows, centred on 0,0. Returns each one's centre and the
+// radius of a circle around them all.
+function packRows(radii, gap) {
+  const order = radii.map((_, i) => i).sort((i, j) => radii[j] - radii[i]);
+  const width = Math.sqrt(radii.reduce((sum, r) => sum + (2 * r + gap) ** 2, 0)) * 1.15;
+  const centres = new Array(radii.length);
+  let x = 0, y = 0, row = 0, right = 0;
+  for (const i of order) {
+    const r = radii[i];
+    if (x > 0 && x + 2 * r > width) { y += row + gap; x = 0; row = 0; }
+    centres[i] = { x: x + r, y: y + r };
+    right = Math.max(right, x + 2 * r);
+    x += 2 * r + gap; row = Math.max(row, 2 * r);
+  }
+  const midX = right / 2, midY = (y + row) / 2;
+  let radius = 0;
+  centres.forEach((c, i) => { c.x -= midX; c.y -= midY; radius = Math.max(radius, Math.hypot(c.x, c.y) + radii[i]); });
+  return { centres, radius };
+}
+
+// Each group (an item's parent, or an entity's type) gets an anchor. Groups are packed in rows
+// inside their outer group (the parent's parent), and the outer groups are packed in rows.
 const n0 = (list) => list[0]?.aggregate;
+const OUTER_PAD = 46;
 function layoutGroups(nodes) {
-  const groups = new Map();
+  const groups = new Map(), outers = new Map();
   for (const n of nodes) {
     const key = n.group ?? "";
-    if (!groups.has(key)) groups.set(key, []);
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      const outer = n.outer ?? "";
+      if (!outers.has(outer)) outers.set(outer, []);
+      outers.get(outer).push(key);
+    }
     groups.get(key).push(n);
   }
-  const sized = [...groups.entries()].map(([key, list]) => [key, list,
-    n0(list) ? Math.sqrt(list.reduce((sum, n) => sum + (radiusOf(n) + 24) ** 2, 0)) * 1.4 + 24
-      : Math.sqrt(list.reduce((sum, n) => sum + (radiusOf(n) + 10) ** 2, 0)) * 0.65 + 30]);
-  sized.sort((a, b) => b[2] - a[2]);
-  const width = Math.sqrt(sized.reduce((sum, [, , r]) => sum + (2 * r + 80) ** 2, 0)) * 1.15;
+  const radiusOfGroup = (list) => n0(list)
+    ? Math.sqrt(list.reduce((sum, n) => sum + (footprint(n) + 20) ** 2, 0)) * 1.4 + 24
+    : Math.sqrt(list.reduce((sum, n) => sum + (radiusOf(n) + 10) ** 2, 0)) * 0.65 + 30;
+  const inner = [...outers.entries()].map(([outer, keys]) => {
+    const packed = packRows(keys.map((key) => radiusOfGroup(groups.get(key))), 70);
+    return { outer, keys, packed, radius: packed.radius + (outer ? OUTER_PAD + 30 : 0) };
+  });
+  const placed = packRows(inner.map((o) => o.radius), 160);
   anchors = new Map();
-  let x = 0, y = 0, row = 0, rows = [];
-  for (const [key, , r] of sized) {
-    if (x > 0 && x + 2 * r > width) { y += row + 80; x = 0; row = 0; }
-    anchors.set(key, { x: x + r, y: y + r });
-    rows.push(anchors.get(key));
-    x += 2 * r + 80; row = Math.max(row, 2 * r);
-  }
-  const midX = Math.max(...rows.map((a) => a.x)) / 2, midY = (y + row) / 2;
-  for (const a of anchors.values()) { a.x -= midX; a.y -= midY; }
+  inner.forEach((o, i) => o.keys.forEach((key, j) => anchors.set(key, {
+    x: placed.centres[i].x + o.packed.centres[j].x, y: placed.centres[i].y + o.packed.centres[j].y })));
   for (const n of nodes) {
     const a = anchors.get(n.group ?? "");
     n.x = a.x + (Math.random() - 0.5) * 30; n.y = a.y + (Math.random() - 0.5) * 30;
@@ -416,7 +476,7 @@ function collideForce() {
       for (let j = i + 1; j < nodes.length; j++) {
         const a = nodes[i], b = nodes[j];
         let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        const min = radiusOf(a) + radiusOf(b) + 24;
+        const min = footprint(a) + footprint(b) + 16;
         if (d >= min) continue;
         if (d < 1e-3) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d = Math.hypot(dx, dy); }
         const push = (min - d) / d * 0.5;
@@ -458,36 +518,57 @@ function convexHull(points) {
   return [...half(points), ...half([...points].reverse())];
 }
 
-// A rounded outline around each group of the ontology view (drawn under the graph), and the
-// group's title (drawn over it).
+// Rounded outlines in the ontology view, drawn under the graph: one around each group, inside
+// a wider one around each outer group. Their titles are drawn over the graph.
+function hullAround(list, pad) {
+  const points = [];
+  for (const n of list) {
+    const r = radiusOf(n) + pad;
+    for (let k = 0; k < 10; k++) points.push([n.x + r * Math.cos(k * Math.PI / 5), n.y + r * Math.sin(k * Math.PI / 5)]);
+  }
+  return convexHull(points);
+}
 function drawHulls(ctx, scale, titles) {
   if (view !== "ontology" || !graph) return;
-  const groups = new Map();
+  const groups = new Map(), outers = new Map();
   for (const n of graph.graphData().nodes) {
-    if (n.group == null || n.x === undefined) continue;
-    if (!groups.has(n.group)) groups.set(n.group, []);
-    groups.get(n.group).push(n);
-  }
-  const titleOf = (list) => list[0].group_title ?? list[0].group;
-  const selected = selectedId && graphNodes.get(selectedId)?.group;
-  for (const [name, list] of groups) {
-    const title = titleOf(list);
-    const points = [];
-    for (const n of list) {
-      const r = radiusOf(n) + 14;
-      for (let k = 0; k < 10; k++) points.push([n.x + r * Math.cos(k * Math.PI / 5), n.y + r * Math.sin(k * Math.PI / 5)]);
+    if (n.x === undefined) continue;
+    for (const [map, key] of [[groups, n.group], [outers, n.outer]]) {
+      if (key == null) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(n);
     }
-    const hull = convexHull(points);
+  }
+  const chosen = selectedId && graphNodes.get(selectedId);
+  const text = css.getPropertyValue("--text").trim(), accent = css.getPropertyValue("--accent").trim();
+  const line = css.getPropertyValue("--line").trim(), bg = css.getPropertyValue("--bg").trim();
+  const shapes = [
+    ...[...outers].map(([key, list]) => ({ key, list, outer: true, title: list[0].outer_title ?? key,
+      on: key === chosen?.outer, hull: hullAround(list, 14 + OUTER_PAD) })),
+    ...[...groups].map(([key, list]) => ({ key, list, outer: false, title: list[0].group_title ?? key,
+      on: key === chosen?.group, hull: hullAround(list, 14) })),
+  ];
+  const titleBoxes = [];
+  for (const { outer, title, on, hull } of shapes) {
     if (hull.length < 3) continue;
     if (titles) {
       const top = Math.min(...hull.map((p) => p[1]));
       const left = Math.min(...hull.map((p) => p[0])), right = Math.max(...hull.map((p) => p[0]));
-      ctx.font = `600 ${15 / scale}px system-ui, sans-serif`;
+      const label = outer ? title.toUpperCase() : title, size = (outer ? 17 : 15) / scale;
+      ctx.font = `${outer ? 700 : 600} ${size}px system-ui, sans-serif`;
+      if ("letterSpacing" in ctx) ctx.letterSpacing = outer ? `${2 / scale}px` : "0px";
+      // Outer titles come first, largest group first; a title that would overlap waits for zoom.
+      const width = ctx.measureText(label).width;
+      if (!claimLabel(titleBoxes, (left + right - width) / 2, top - 4 / scale - size, width, size, on)) {
+        if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+        continue;
+      }
       ctx.textAlign = "center"; ctx.textBaseline = "bottom";
-      ctx.lineWidth = 4 / scale; ctx.strokeStyle = css.getPropertyValue("--bg").trim();
-      ctx.strokeText(title, (left + right) / 2, top - 4 / scale);
-      ctx.fillStyle = css.getPropertyValue("--text").trim();
-      ctx.fillText(title, (left + right) / 2, top - 4 / scale);
+      ctx.lineWidth = 4 / scale; ctx.strokeStyle = bg;
+      ctx.strokeText(label, (left + right) / 2, top - 4 / scale);
+      ctx.fillStyle = outer ? accent : text;
+      ctx.fillText(label, (left + right) / 2, top - 4 / scale);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
       continue;
     }
     ctx.beginPath();
@@ -496,11 +577,13 @@ function drawHulls(ctx, scale, titles) {
     ctx.moveTo(start[0], start[1]);
     hull.forEach((p, i) => { const m = mid(p, hull[(i + 1) % hull.length]); ctx.quadraticCurveTo(p[0], p[1], m[0], m[1]); });
     ctx.closePath();
-    ctx.fillStyle = name === selected ? "rgba(120,140,255,0.10)" : "rgba(128,128,128,0.07)";
+    ctx.fillStyle = on ? "rgba(120,140,255,0.10)" : outer ? "rgba(120,140,255,0.035)" : "rgba(128,128,128,0.07)";
     ctx.fill();
-    ctx.lineWidth = 1 / scale;
-    ctx.strokeStyle = name === selected ? css.getPropertyValue("--accent").trim() : css.getPropertyValue("--line").trim();
+    ctx.lineWidth = (outer ? 1.5 : 1) / scale;
+    ctx.strokeStyle = on || outer ? accent : line;
+    ctx.globalAlpha = outer && !on ? 0.45 : 1;
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -528,11 +611,12 @@ async function addToGraph(id, near) {
   const contains = view !== "ontology" && $("#contains").checked;
   const keep = (e) => graphNodes.has(e.node.id) && (contains || e.label !== "contains");
   // In the ontology view a node joins its type's group; one with no group yet starts beside `near`.
-  const group = view === "ontology" ? node.type : undefined, anchor = anchors.get(group);
+  const [, sub, type] = view === "ontology" ? node.ontology ?? [] : [];
+  const group = type?.id, anchor = anchors.get(group);
   const angle = Math.random() * 2 * Math.PI;
   const x = (anchor?.x ?? near?.x ?? 0) + 40 * Math.cos(angle), y = (anchor?.y ?? near?.y ?? 0) + 40 * Math.sin(angle);
   const n = { id, label: node.label, category: node.category, title: node.title, path: node.path, type: node.type,
-    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group, x, y,
+    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group, group_title: type?.name, outer: sub?.id, outer_title: sub?.name, x, y,
     ...(anchor ? {} : { fx: x, fy: y }) };
   const links = [
     ...node.outgoing.filter(keep).map((e) => ({ source: id, target: e.node.id, label: e.label, match: e.evidence.match })),
