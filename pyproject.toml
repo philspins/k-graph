@@ -24,4 +24,4 @@ k-graph-diff = "k_graph.diff:main"
 include = ["k_graph*"]
 
 [tool.setuptools.package-data]
-k_graph = ["explorer.html", "static/*"]
+k_graph = ["explorer.html", "static/*", "skills/*/SKILL.md"]
