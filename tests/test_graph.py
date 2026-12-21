@@ -12,7 +12,7 @@ from unittest.mock import patch
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 
 from k_graph.__main__ import main
-from k_graph.graph import build_graph, generate, verify_graph
+from k_graph.graph import build_graph, generate, load_receipt, save, scanned_fingerprints, verify_graph, verify_receipt
 
 
 class GraphTests(unittest.TestCase):
@@ -323,6 +323,88 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(verify_graph(graph, self.root), [])
         (self.root / "art" / "Flame Demon.png").unlink()
         self.assertTrue(any("art/Flame Demon.png is missing" in p for p in verify_graph(graph, self.root)))
+
+
+    def build(self, **options):
+        output = self.root / "out" / "graph.json"
+        graph, report = generate(self.root, output, **options)
+        save(graph, output, report.receipt)
+        return output, report.receipt
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       check=True, capture_output=True)
+
+    def test_receipt_records_options_and_gives_identical_bytes_for_the_same_files(self):
+        self.write(".kgraphignore", "data/\n")
+        output, receipt = self.build(exclude=["x$"], max_target_files=3)
+        self.assertEqual((receipt["version"], receipt["files"]), (1, 2))
+        self.assertEqual(receipt["options"], {
+            "include": [], "exclude": ["x$"], "ignore_file": None, "ignore_sha": receipt["options"]["ignore_sha"],
+            "max_target_files": 3, "include_weak": False})
+        self.assertIsNotNone(receipt["options"]["ignore_sha"])
+        self.assertIsNone(receipt["git"])  # not a Git repository
+        first = output.read_bytes()
+        self.build(exclude=["x$"], max_target_files=3)
+        self.assertEqual(output.read_bytes(), first)
+        self.assertEqual(load_receipt(output), receipt)
+        # The graph file still loads as a LlamaIndex store, and the file it sits in is not scanned.
+        self.assertIn("symbol:src/combat.py:1:roll_dice", SimplePropertyGraphStore.from_persist_path(str(output)).graph.nodes)
+        paths = lambda found: [path for path, _ in found]  # noqa: E731
+        self.assertNotIn("out/graph.json", paths(scanned_fingerprints(self.root, receipt["options"], output)))
+        self.assertIn("out/graph.json", paths(scanned_fingerprints(self.root, receipt["options"])))
+
+    def test_verify_receipt_notices_added_removed_and_edited_files(self):
+        output, receipt = self.build()
+        self.assertEqual(verify_receipt(receipt, self.root, output), [])
+        self.assertEqual(verify_receipt({}, self.root), [])  # an older graph has nothing to compare
+        self.write("docs/new.md", "# New\n")
+        self.assertIn("rebuild it", verify_receipt(receipt, self.root, output)[0])
+        (self.root / "docs" / "new.md").unlink()
+        self.assertEqual(verify_receipt(receipt, self.root, output), [])
+        self.write("src/combat.py", "def roll_dice():\n    return 3\n")
+        self.assertEqual(len(verify_receipt(receipt, self.root, output)), 1)
+
+    def test_verify_command_reports_files_changed_since_the_build(self):
+        output, _ = self.build()
+        with redirect_stdout(io.StringIO()):
+            main([str(self.root), "--output", str(output), "--verify"])
+        self.write("docs/new.md", "# New\n")
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as raised:
+            main([str(self.root), "--output", str(output), "--verify"])
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn("files changed since the graph was built", errors.getvalue())
+
+    def test_receipt_records_git_commit_and_whether_scanned_files_are_dirty(self):
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "first")
+        head = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        self.assertEqual(self.build()[1]["git"], {"commit": head, "dirty": False})
+        # The graph file and other unscanned files do not make the build dirty ...
+        self.write("notes.bin", "x")
+        self.assertEqual(self.build()[1]["git"]["dirty"], False)
+        # ... an edited source file does.
+        self.write("src/combat.py", "def roll_dice():\n    return 3\n")
+        self.assertEqual(self.build()[1]["git"], {"commit": head, "dirty": True})
+
+    def test_terms_defined_in_too_many_files_are_kept_in_the_receipt(self):
+        for number in range(4):
+            self.write(f"src/Rules{number}.cs", f"class Rules{number} {{ void Apply() {{}} }}\n")
+            self.write(f"src/Other{number}.cs", f"class Other{number} {{ void Apply() {{}} }}\n")
+        output, receipt = self.build(max_target_files=3)
+        self.assertEqual(receipt["ambiguous"]["terms"]["apply"], {"symbol": 8})
+        self.assertEqual(receipt["ambiguous"]["total"], len(receipt["ambiguous"]["terms"]))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            main([str(self.root), "--output", str(output), "--unresolved"])
+        self.assertIn("apply: 8 symbol files", out.getvalue())
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit):
+            older = self.root / "older.json"
+            older.write_text(json.dumps({"nodes": {}, "relations": {}, "triplets": []}), encoding="utf-8")
+            main([str(self.root), "--output", str(older), "--unresolved"])
+        self.assertIn("no build receipt", errors.getvalue())
 
 
 if __name__ == "__main__":

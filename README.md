@@ -25,7 +25,8 @@ k-graph /path/to/My-First-Board-Game --output knowledge-graph.json --verify
 | `--exclude REGEX` | Skip files whose repository-relative path matches `REGEX` anywhere, for example `'^vendor/'` or `'\.min\.js$'`. Repeatable; applied after `--include`. |
 | `--max-target-files N` | Don't link a term defined in more than `N` files of one kind (default 5). Skipped terms are printed. |
 | `--include-weak` | Also link lone prose words, such as "first" to a `First()` method. Noisy. |
-| `--verify` | Instead of generating, re-check an existing `--output` graph against the repository. Exits 1 and lists every stale or unverifiable entry. |
+| `--verify` | Instead of generating, re-check an existing `--output` graph against the repository, including files added, removed or edited since the build (from its [receipt](#build-receipt)). Exits 1 and lists every stale or unverifiable entry. |
+| `--unresolved` | Instead of generating, list the terms an existing `--output` graph did not link because more than `--max-target-files` files define them. |
 
 The output is a LlamaIndex `SimplePropertyGraphStore` JSON file:
 
@@ -120,6 +121,19 @@ generator uses no model and makes no network requests. The result is determinist
 regenerating an unchanged repository gives an identical file. The graph contains repository
 text (document sections), so treat it like the repository. Its structure is described under
 [Graph](#graph), and to look at it, see [Explore a graph](#explore-a-graph).
+
+### Build receipt
+
+Every graph carries a `receipt`: the k-graph version, the options it was built with (include
+and exclude patterns, ignore file hash, `--max-target-files`, `--include-weak`), the Git commit and
+whether any scanned file had uncommitted changes, the number of files read and a digest of their
+contents, and the terms that were not linked because too many files define them (up to 2,000, most
+widely defined first). It holds no timestamp, so the same files still give identical bytes, and
+LlamaIndex loads the file as before. `--verify` rereads the files with the receipt's options and
+fails when any were added, removed or edited since the build, and `--unresolved` lists the skipped
+terms. The memory bank shows the commit in `overview` and the session-start line (and when the
+repository has moved on), says "Not linked from documents" in `node` and `search` for a name whose
+mentions were skipped, and asks for a rebuild when a graph has no receipt.
 
 ## Explore a graph
 

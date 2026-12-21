@@ -1,5 +1,7 @@
 """Build a LlamaIndex property graph from repository files."""
 
+import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -77,6 +79,120 @@ class Report:
     """What the generator skipped, so a reviewer can see coverage gaps."""
 
     ambiguous_terms: dict = field(default_factory=dict)  # term -> {kind: file count}
+    receipt: dict = field(default_factory=dict)  # how the graph was built; see build_receipt
+
+
+RECEIPT_VERSION = 1
+MAX_RECEIPT_TERMS = 2000  # ambiguous terms kept in a receipt, the most widely defined first
+
+
+def tool_version():
+    try:
+        return importlib.metadata.version("k-graph")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def text_fingerprint(text):
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def asset_fingerprint(size):
+    return f"size:{size}"
+
+
+def combine_fingerprints(parts):
+    """One digest for (repository-relative path, fingerprint) pairs, whatever their order."""
+    digest = hashlib.sha1()
+    for path, fingerprint in sorted(parts):
+        digest.update(f"{path}\0{fingerprint}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
+def git_state(root, paths):
+    """{"commit", "dirty"} for the repository at root, or None outside Git. dirty is True when a
+    file among `paths` has uncommitted changes (so the graph file and notes do not count)."""
+    def run(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False, timeout=30)
+
+    try:
+        head = run("rev-parse", "HEAD")
+        status = run("status", "--porcelain=v1", "-z", "-uall")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if head.returncode != 0 or status.returncode != 0:
+        return None
+    changed, entries = set(), iter(status.stdout.split(b"\0"))
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        changed.add(os.fsdecode(entry[3:]))
+        if entry[:1] in b"RC":
+            next(entries, None)  # a rename or copy is followed by its original path
+    return {"commit": head.stdout.decode().strip(), "dirty": bool(changed & set(paths))}
+
+
+def ignore_fingerprint(root, ignore_file=None):
+    path = Path(ignore_file) if ignore_file else root / IGNORE_FILE
+    try:
+        return text_fingerprint(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def build_receipt(root, options, fingerprints, ambiguous):
+    """A record of how a graph was built: tool, options, Git commit and a digest of the files it
+    read. It holds no timestamp, so the same repository still gives the same bytes."""
+    ranked = sorted(ambiguous.items(), key=lambda item: (-max(item[1].values()), item[0]))
+    return {
+        "version": RECEIPT_VERSION,
+        "k_graph": tool_version(),
+        "options": options,
+        "git": git_state(root, [path for path, _ in fingerprints]),
+        "files": len(fingerprints),
+        "source_digest": combine_fingerprints(fingerprints),
+        "ambiguous": {"total": len(ambiguous), "terms": dict(ranked[:MAX_RECEIPT_TERMS])},
+    }
+
+
+def scanned_fingerprints(root, options, output=None, ignore_file=None):
+    """(path, fingerprint) for every file a build with these options reads, as it is now."""
+    root = Path(root).resolve(strict=True)
+    output = Path(output).resolve() if output else None
+    found = []
+    for path in repository_files(root, options["exclude"], options["include"],
+                                 ignore_file or options.get("ignore_file")):
+        suffix = path.suffix.lower()
+        if path.resolve() == output or suffix not in DOCUMENTS | DATA | ASSETS | LANGUAGES.keys():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if suffix in ASSETS:
+            found.append((relative, asset_fingerprint(path.stat().st_size)))
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if "\0" not in text:
+            found.append((relative, text_fingerprint(text)))
+    return found
+
+
+def verify_receipt(receipt, root, output=None, ignore_file=None):
+    """Problems found by rereading the files a graph was built from: [] if it still matches or
+    has no receipt (an older graph). Catches files added, removed or edited since the build."""
+    if not receipt:
+        return []
+    now = scanned_fingerprints(root, receipt["options"], output, ignore_file)
+    if combine_fingerprints(now) == receipt["source_digest"]:
+        return []
+    return [f"the files changed since the graph was built ({receipt['files']} scanned then, {len(now)} now): "
+            "rebuild it"]
+
+
+def load_receipt(path):
+    """The receipt stored in a graph file, or {} for a graph built without one."""
+    return json.loads(Path(path).read_text(encoding="utf-8")).get("receipt") or {}
 
 
 def is_word_char(char):
@@ -278,6 +394,7 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
     store = SimplePropertyGraphStore()
     report = Report()
     nodes, relations, documents = {}, [], []
+    fingerprints = []  # (path, fingerprint) of each file read, for the receipt
     # key -> boundaries -> kind -> path -> first (target id, line, name)
     targets = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
     # (container name, member name) -> path -> first (member id, line); exact case
@@ -304,6 +421,7 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
         if suffix in ASSETS:
             add_node(f"file:{quote(relative, safe='/')}", "asset", relative, 0, 0, "asset",
                      bytes=path.stat().st_size)
+            fingerprints.append((relative, asset_fingerprint(path.stat().st_size)))
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -311,6 +429,7 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
             continue
         if "\0" in text:
             continue
+        fingerprints.append((relative, text_fingerprint(text)))
         identifier = quote(relative, safe="/")
         file_id = f"file:{identifier}"
         line_count = len(text.splitlines())
@@ -400,15 +519,23 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
                          line=start + content.count("\n", 0, match.start()), text=match.group())
     store.upsert_nodes(list(nodes.values()))
     store.upsert_relations(relations)
+    options = {"include": list(include), "exclude": list(exclude),
+               "ignore_file": str(ignore_file) if ignore_file else None,
+               "ignore_sha": ignore_fingerprint(root, ignore_file),
+               "max_target_files": max_target_files, "include_weak": include_weak}
+    report.receipt = build_receipt(root, options, fingerprints, report.ambiguous_terms)
     return store, report
 
 
-def save(store, output):
-    """Write a graph as sorted JSON with LF line endings, so the same repository gives identical bytes."""
+def save(store, output, receipt=None):
+    """Write a graph as sorted JSON with LF line endings, so the same repository gives identical bytes.
+    A receipt (Report.receipt) is stored with it under "receipt"."""
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(store.graph.model_dump_json())
     data["triplets"].sort()
+    if receipt:
+        data["receipt"] = receipt
     output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
