@@ -5,7 +5,7 @@ from pathlib import Path
 
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 
-from .graph import MAX_TARGET_FILES, generate, save, verify_graph
+from .graph import MAX_TARGET_FILES, generate, load_receipt, save, verify_graph, verify_receipt
 
 
 def regex(pattern):
@@ -36,11 +36,25 @@ def main(argv=None):
                         help="Also link lone prose words (e.g. 'first' to a First() method); noisy")
     parser.add_argument("--verify", action="store_true",
                         help="Check an existing --output graph against the repository instead of generating")
+    parser.add_argument("--unresolved", action="store_true",
+                        help="List the terms an existing --output graph did not link because too many files "
+                             "define them, then exit")
     args = parser.parse_args(argv)
     try:
+        if args.unresolved:
+            ambiguous = load_receipt(args.output).get("ambiguous")
+            if ambiguous is None:
+                parser.exit(1, f"k-graph: {args.output} has no build receipt; regenerate it first\n")
+            for term, kinds in ambiguous["terms"].items():
+                print(f"{term}: " + ", ".join(f"{count} {kind} files" for kind, count in sorted(kinds.items())))
+            hidden = ambiguous["total"] - len(ambiguous["terms"])
+            print(f"{ambiguous['total']} terms not linked" + (f" ({hidden} beyond the {len(ambiguous['terms'])} kept)"
+                                                              if hidden else ""))
+            return
         if args.verify:
             graph = SimplePropertyGraphStore.from_persist_path(str(args.output))
             problems = verify_graph(graph, args.repository)
+            problems += verify_receipt(load_receipt(args.output), args.repository, args.output, args.ignore_file)
             for problem in problems:
                 print(problem, file=sys.stderr)
             if problems:
@@ -49,7 +63,7 @@ def main(argv=None):
             return
         graph, report = generate(args.repository, args.output, args.exclude, args.max_target_files,
                                  args.include_weak, args.include, args.ignore_file)
-        save(graph, args.output)
+        save(graph, args.output, report.receipt)
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph: {error}\n")
     print(f"Wrote {len(graph.get())} nodes and {len(graph.graph.triplets)} edges to {args.output}")

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -190,9 +191,46 @@ class MemoryBank:
                 pass
         return {"age": time.time() - built, "changed": changed, "missing": index.missing_files}
 
+    def head_commit(self):
+        try:
+            result = subprocess.run(["git", "-C", str(self.repository), "rev-parse", "HEAD"],
+                                    capture_output=True, check=False, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout.decode().strip() if result.returncode == 0 else None
+
+    def receipt_line(self):
+        """Where the graph came from, from its build receipt: '' when there is nothing to say."""
+        receipt = self.index.receipt
+        if not receipt:
+            return "no build receipt: rebuild to add one"
+        git = receipt.get("git")
+        if not git:
+            return ""
+        line = f"built from commit {git['commit'][:7]}" + (" with uncommitted changes" if git["dirty"] else "")
+        head = self.head_commit()
+        if head and head != git["commit"]:
+            line += f"; the repository is now at {head[:7]}"
+        return line
+
+    def unresolved(self, name):
+        """{kind: files} if a term was too widely defined for documents to link to it, else None."""
+        return ((self.index.receipt.get("ambiguous") or {}).get("terms") or {}).get(compact(name))
+
+    def unresolved_line(self, name):
+        kinds = self.unresolved(name)
+        if not kinds:
+            return ""
+        limit = self.index.receipt.get("options", {}).get("max_target_files")
+        return (f"Not linked from documents: {name!r} is defined in {max(kinds.values())} files"
+                + (f", over the limit of {limit}" if limit else "")
+                + ", so documents that mention it were not linked to it. Search for the name to find them.")
+
     def freshness_line(self):
         fresh = self.freshness()
         parts = [f"graph built {age(fresh['age'])} ago"]
+        if self.receipt_line():
+            parts.append(self.receipt_line())
         if fresh["changed"]:
             parts.append(f"{len(fresh['changed'])} files changed since (e.g. {fresh['changed'][0]})")
         if fresh["missing"]:
@@ -217,6 +255,8 @@ class MemoryBank:
             f"({self.freshness_line()}).",
             f"Notes: {len(notes)} saved" + (f"; tags: {', '.join(tags)}" if tags else "") + ".",
             *([drift] if drift else []),
+            *([f"Not linked: {total} terms are defined in too many files for documents to link to them "
+               f"(k-graph <repository> --output <graph> --unresolved lists them)."] if (total := (index.receipt.get("ambiguous") or {}).get("total")) else []),
             "",
             "Ontology (domain › sub-domain: commonest types). Drill in with the ontology tool:",
             outline(index.ontology),
@@ -261,6 +301,8 @@ class MemoryBank:
             text = index.nodes[node_id]["properties"].get("text")
             if text:
                 lines.append(f"  {snippet(text, words)}")
+        if self.unresolved_line(query):
+            lines.append(self.unresolved_line(query))
         notes = self.recall_notes(query, limit=3)
         if notes:
             lines += ["", "Saved notes that match:", *(self.format_note(note) for note in notes)]
@@ -278,6 +320,8 @@ class MemoryBank:
             lines.append(f"Asset, {props.get('bytes', 0):,} bytes; content is not read.")
         elif source and node["label"] not in CONTAINERS:
             lines += ["", *self.source_lines(props["path"], props["start_line"], props["end_line"], props.get("text"))]
+        if node["label"] in ("symbol", "data_key") and self.unresolved_line(props.get("name", "")):
+            lines += ["", self.unresolved_line(props["name"])]
         groups = [
             ("Mentions", node["outgoing"], "mentions"), ("Mentioned by", node["incoming"], "mentions"),
             ("Links to", node["outgoing"], "links_to"), ("Linked from", node["incoming"], "links_to"),
@@ -729,7 +773,7 @@ class MemoryBank:
 
         started = time.time()
         store, report = generate(self.repository, self.graph_path)
-        save(store, self.graph_path)
+        save(store, self.graph_path, report.receipt)
         index = self.index
         return (f"Rebuilt {self.graph_path} in {time.time() - started:.0f}s: {len(index.nodes):,} nodes, "
                 f"{len(index.edges):,} edges; {len(report.ambiguous_terms)} terms too ambiguous to link.")

@@ -26,6 +26,7 @@ class GraphIndex:
         data = json.loads(Path(graph_path).read_text(encoding="utf-8"))
         self.nodes = data.get("nodes", {})
         self.edges = list(data.get("relations", {}).values())
+        self.receipt = data.get("receipt") or {}  # how the graph was built; {} for older graphs
         self.repository = Path(repository).resolve() if repository else None
         # Concept names for the ontology: the given rules file, else the repository's own.
         if rules is None and self.repository and (self.repository / RULES_FILE).is_file():
