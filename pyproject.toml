@@ -16,6 +16,8 @@ dependencies = [
 [project.scripts]
 k-graph = "k_graph.__main__:main"
 k-graph-explore = "k_graph.explore:main"
+k-graph-ontology = "k_graph.ontology:main"
+k-graph-mcp = "k_graph.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["k_graph*"]

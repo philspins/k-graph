@@ -1,5 +1,6 @@
 """Build a LlamaIndex property graph from repository files."""
 
+import json
 import os
 import re
 import subprocess
@@ -38,6 +39,20 @@ DECLARATIONS = {
     "record_declaration", "delegate_declaration",
     "pair", "block_mapping_pair",
 }
+# Declaration node type -> the symbol's kind, recorded on symbol nodes for the ontology.
+KINDS = {
+    "class_definition": "class", "class_declaration": "class",
+    "function_definition": "function", "function_declaration": "function",
+    "function_item": "function", "function_declarator": "function",
+    "method_definition": "method", "method_declaration": "method",
+    "interface_declaration": "interface", "struct_item": "struct", "struct_specifier": "struct",
+    "struct_declaration": "struct", "enum_item": "enum", "enum_declaration": "enum",
+    "enum_member_declaration": "enum member", "record_declaration": "record",
+    "delegate_declaration": "delegate", "type_declaration": "type",
+    "pair": "key", "block_mapping_pair": "key",
+}
+# A function declared directly inside one of these is a method.
+CONTAINERS = {"class", "struct", "interface", "record"}
 COMMON_TERMS = {
     "data", "file", "graph", "name", "path", "runs", "steps", "text",
     "type", "uses", "value", "with",
@@ -152,7 +167,8 @@ def symbols(text, language):
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", value):
             # A node that ends at column 0 ends on the previous line (e.g. a trailing YAML block).
             end = node.end_point.row + (1 if node.end_point.column else 0)
-            yield value, node.start_point.row + 1, max(end, node.start_point.row + 1), node.start_byte, node.end_byte
+            yield (value, node.start_point.row + 1, max(end, node.start_point.row + 1), node.start_byte,
+                   node.end_byte, KINDS[node.type])
 
 
 def term_key(name):
@@ -267,8 +283,8 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
     # (container name, member name) -> path -> first (member id, line); exact case
     members = defaultdict(dict)
 
-    def add_node(id_, kind, path, start, end, category, **extra):
-        nodes[id_] = EntityNode(name=id_, label=kind, properties={
+    def add_node(id_, label, path, start, end, category, **extra):
+        nodes[id_] = EntityNode(name=id_, label=label, properties={
             "path": path, "start_line": start, "end_line": end, "category": category, **extra,
         })
 
@@ -312,17 +328,19 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
             language = LANGUAGES.get(suffix)
             if language:
                 kind = "data_key" if suffix in DATA else "symbol"
-                enclosing = []  # (name, end byte) of declarations around the current one
-                for name, start, end, start_byte, end_byte in symbols(text, language):
+                enclosing = []  # (name, end byte, kind) of declarations around the current one
+                for name, start, end, start_byte, end_byte, declared in symbols(text, language):
                     symbol_id = f"symbol:{identifier}:{start}:{name}"
-                    add_node(symbol_id, kind, relative, start, end, category, name=name)
-                    add_edge(file_id, symbol_id, "contains")
-                    add_target(symbol_id, kind, relative, start, name)
                     while enclosing and enclosing[-1][1] <= start_byte:
                         enclosing.pop()
-                    for container in {path.stem, *(outer for outer, _ in enclosing)}:
+                    if declared == "function" and enclosing and enclosing[-1][2] in CONTAINERS:
+                        declared = "method"
+                    add_node(symbol_id, kind, relative, start, end, category, name=name, kind=declared)
+                    add_edge(file_id, symbol_id, "contains")
+                    add_target(symbol_id, kind, relative, start, name)
+                    for container in {path.stem, *(outer for outer, _, _ in enclosing)}:
                         members[container, name].setdefault(relative, (symbol_id, start))
-                    enclosing.append((name, end_byte))
+                    enclosing.append((name, end_byte, declared))
 
     index = {}
     for key, by_boundaries in targets.items():
@@ -383,6 +401,15 @@ def generate(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, i
     store.upsert_nodes(list(nodes.values()))
     store.upsert_relations(relations)
     return store, report
+
+
+def save(store, output):
+    """Write a graph as sorted JSON with LF line endings, so the same repository gives identical bytes."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads(store.graph.model_dump_json())
+    data["triplets"].sort()
+    output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 def build_graph(root, output=None, exclude=(), max_target_files=MAX_TARGET_FILES, include_weak=False,

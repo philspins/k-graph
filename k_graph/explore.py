@@ -10,6 +10,8 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+from .ontology import LEVELS, Ontology, node_type
+
 LABEL_ORDER = {"section": 0, "symbol": 1, "data_key": 2, "document": 3, "file": 4, "asset": 5}
 CATEGORIES = ("doc", "code", "data", "asset")
 LABEL_CATEGORIES = {"section": "doc", "document": "doc", "symbol": "code", "data_key": "data", "asset": "asset"}
@@ -51,6 +53,8 @@ class GraphIndex:
                 self.weights[edge["source_id"]] += 1
                 self.weights[edge["target_id"]] += 1
         self.categories = {node_id: category(node) for node_id, node in self.nodes.items()}
+        self.types = {node_id: node_type(node) for node_id, node in self.nodes.items()}
+        self._ontology = None
         self._lines = {}
         # A graph explored against the wrong --repository looks plausible but shows the wrong files.
         self.missing_files = sorted(
@@ -80,10 +84,75 @@ class GraphIndex:
         title = props.get("name") or props.get("title") or props["path"].rsplit("/", 1)[-1]
         return {
             "id": node_id, "label": node["label"], "category": self.categories[node_id],
-            "title": title, "path": props["path"],
+            "title": title, "path": props["path"], "type": self.types[node_id],
             "start_line": props["start_line"], "end_line": props["end_line"],
             "degree": self._degree(node_id),
         }
+
+    @property
+    def ontology(self):
+        """Domains, sub-domains and types for the graph's nodes, built on first use."""
+        if self._ontology is None:
+            self._ontology = Ontology(self.nodes)
+        return self._ontology
+
+    def placement(self, node_id):
+        """The domain, sub-domain and type a node belongs to."""
+        place = self.ontology.placement.get(node_id)
+        return [{key: self.ontology.items[item][key] for key in ("id", "level", "name", "path")}
+                for item in place] if place else []
+
+    def ontology_view(self, level="domain", scope=None, limit=300, categories=CATEGORIES):
+        """One level of the ontology under scope (an item ID; None for everything): its items, or
+        for the entity level its most-referenced nodes, each grouped under its parent (an entity
+        under its type), and the reference edges among them, counted between groups."""
+        ontology = self.ontology
+        if level not in LEVELS:
+            raise ValueError(f"unknown level {level!r}")
+        depth = LEVELS.index(level)
+        if scope is not None and scope not in ontology.items:
+            raise KeyError(scope)
+        # A scope at or below the level shown is widened to its ancestor one level up.
+        lineage = ontology.lineage(scope) if scope else []
+        lineage = lineage[:depth]
+        scope = lineage[-1]["id"] if lineage else None
+        members = [node_id for node_id in ontology.members(scope) if self.categories[node_id] in categories]
+        crumbs = [{key: item[key] for key in ("id", "level", "name")} for item in lineage]
+        if level == "entity":
+            chosen = sorted(members, key=lambda node_id: (-self.weights[node_id], node_id))[:limit]
+            selected = set(chosen)
+            nodes = [{**self.summary(node_id), "group": self.types[node_id]} for node_id in chosen]
+            links = [
+                {"source": edge["source_id"], "target": edge["target_id"], "label": edge["label"],
+                 "match": edge["properties"].get("match")}
+                for node_id in chosen for edge in self.outgoing[node_id]
+                if edge["target_id"] in selected and edge["label"] != "contains"
+            ]
+            return {"level": level, "scope": scope, "crumbs": crumbs, "nodes": nodes, "links": links,
+                    "total": len(members)}
+        item_of = {node_id: ontology.placement[node_id][depth] for node_id in members}
+        counts, cats, types = Counter(item_of.values()), defaultdict(Counter), defaultdict(Counter)
+        for node_id, item in item_of.items():
+            cats[item][self.categories[node_id]] += 1
+            types[item][self.types[node_id]] += 1
+        nodes = []
+        for item_id, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])):
+            item = ontology.items[item_id]
+            # Grouped by the parent's ID: two domains can each have a sub-domain called "tests".
+            parent = item["parent"]
+            nodes.append({"id": item_id, "label": level, "title": item["name"], "path": item["path"],
+                          "count": count, "degree": count, "category": cats[item_id].most_common(1)[0][0],
+                          "group": parent, "group_title": ontology.items[parent]["name"] if parent else None,
+                          "types": types[item_id].most_common(4), "aggregate": True})
+        weights = Counter()
+        for edge in self.edges:
+            source, target = item_of.get(edge["source_id"]), item_of.get(edge["target_id"])
+            if edge["label"] != "contains" and source and target and source != target:
+                weights[source, target] += 1
+        links = [{"source": source, "target": target, "label": "references", "weight": weight}
+                 for (source, target), weight in sorted(weights.items())]
+        return {"level": level, "scope": scope, "crumbs": crumbs, "nodes": nodes, "links": links,
+                "total": len(members)}
 
     def search(self, query, label=None, limit=50, categories=None):
         query = query.strip().lower()
@@ -135,6 +204,7 @@ class GraphIndex:
 
         return {
             **self.summary(node_id),
+            "ontology": self.placement(node_id),
             "properties": node["properties"],
             "outgoing": [describe(edge, edge["target_id"]) for edge in self.outgoing[node_id]],
             "incoming": [describe(edge, edge["source_id"]) for edge in self.incoming[node_id]],
@@ -223,6 +293,13 @@ def make_handler(index):
                 if url.path == "/api/overview":
                     limit = min(int(query.get("limit", 300)), 5000)
                     return self.send(200, index.overview(categories, limit, query.get("contains") == "1"))
+                if url.path == "/api/ontology":
+                    limit = min(int(query.get("limit", 300)), 5000)
+                    try:
+                        return self.send(200, index.ontology_view(query.get("level", "domain"),
+                                                                  query.get("scope") or None, limit, categories))
+                    except KeyError:
+                        return self.send(404, {"error": "no such ontology item"})
                 if url.path == "/api/node":
                     result = index.node(query.get("id", ""))
                     return self.send(200, result) if result else self.send(404, {"error": "no such node"})

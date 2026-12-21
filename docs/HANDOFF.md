@@ -31,12 +31,14 @@ Done:
 
 - Added k-graph to the game repository's local CI script instead of a GitHub workflow,
   because the owner's GitHub Actions budget is used up (philspins/My-First-Board-Game#158).
-  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `7107346` into a cached
-  venv, writes `TestResults/knowledge-graph.json`, verifies it and prints the explorer
-  command; `--no-graph` skips it. It passed there with the game's own tests.
+  `tools/ci/run-local-ci.sh` installs k-graph pinned to commit `af35da9` into a cached
+  venv, writes `docs/k-graph/knowledge-graph.json`, verifies it and prints the explorer
+  command; `--no-graph` skips it. `tools/knowledge-graph.ps1` rebuilds the graph and opens
+  the explorer. The game's `.kgraphignore` skips Unity metadata, generated folders and
+  third-party content. It passed there with the game's own tests (PR #158, not yet merged).
 
-To update the game repository to a newer k-graph, change `k_graph_sha` in that script
-after reviewing the new commit's dependencies and network access.
+To update the game repository to a newer k-graph, change `k_graph_sha` in
+`tools/ci/k-graph-env.sh` after reviewing the new commit's dependencies and network access.
 
 ## CI
 
@@ -62,3 +64,21 @@ force-directed overview of the most-referenced nodes (drag, pan, zoom, category 
 a connections pane), and detail pages with evidence checks, source lines and artwork
 previews. It uses a vendored copy of force-graph 1.52.1 (MIT, `k_graph/static/`) taken from
 the npm registry tarball.
+The explorer's View menu also has an Ontology view (domains › sub-domains › types ›
+entities, drawn as nested groups).
+
+## Ontology and agent memory
+
+- `k_graph/ontology.py` (`k-graph-ontology`) groups nodes into domains and sub-domains (a
+  size-balanced split of the folder tree) and types (symbol kind, test, document section,
+  data key, asset kind). It is deterministic and uses no model. Symbol nodes now record a
+  `kind`, so graphs need rebuilding to show symbol types.
+- `k_graph/memory.py` and `k_graph/mcp_server.py` (`k-graph-mcp`) serve the graph, the
+  ontology and agent notes to Claude Code over MCP (stdio, standard library only).
+  Notes are kept in `.k-graph/memory.jsonl`, anchored by path and name, and are flagged
+  stale when their anchors change. `k-graph-mcp --hook` is a SessionStart and
+  UserPromptSubmit hook that adds matching nodes and notes to the conversation. Tested with
+  Claude Code 2.1 in headless mode.
+- Not yet wired into the game repository: that needs the pin in
+  `tools/ci/k-graph-env.sh` updated, plus a `.mcp.json` entry pointing at the cached
+  install, and a decision whether to commit `.k-graph/memory.jsonl`.

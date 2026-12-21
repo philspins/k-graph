@@ -1,12 +1,11 @@
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
 
 from llama_index.core.graph_stores import SimplePropertyGraphStore
 
-from .graph import MAX_TARGET_FILES, generate, verify_graph
+from .graph import MAX_TARGET_FILES, generate, save, verify_graph
 
 
 def regex(pattern):
@@ -50,12 +49,7 @@ def main(argv=None):
             return
         graph, report = generate(args.repository, args.output, args.exclude, args.max_target_files,
                                  args.include_weak, args.include, args.ignore_file)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        data = json.loads(graph.graph.model_dump_json())
-        data["triplets"].sort()
-        # LF on every OS, so the same repository gives byte-identical output.
-        args.output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
-                               encoding="utf-8", newline="\n")
+        save(graph, args.output)
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph: {error}\n")
     print(f"Wrote {len(graph.get())} nodes and {len(graph.graph.triplets)} edges to {args.output}")

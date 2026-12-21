@@ -3,8 +3,10 @@
 Generate a local, evidence-backed knowledge graph of a repository using
 [tree-sitter](https://github.com/tree-sitter/tree-sitter) and
 [LlamaIndex](https://github.com/run-llama/llama_index). It links design, rules and
-planning documents to the source symbols and data keys they name. No model, API key, or
-network connection is needed after installation.
+planning documents to the source symbols and data keys they name, groups the nodes into an
+ontology (domains › sub-domains › types › entities), and serves both to coding agents such as
+Claude Code as a memory bank. No model, API key, or network connection is needed after
+installation.
 
 ## Run locally
 
@@ -80,6 +82,11 @@ folder, the explorer prints a warning and shows it in the header.
   the previous node. Choose how many nodes to show,
   include `contains` edges, or switch to a layered layout (documents on one side, what they
   reference on the other; without `contains` edges the reference graph is acyclic).
+- **Ontology** (View: Ontology): the [ontology](#ontology) as nested groups, like a map. The
+  bar at the top right switches between **Domains**, **Sub-domains**, **Types** and
+  **Entities**; click a domain, sub-domain or type to open it, and the trail below the bar to go
+  back up. Entities are drawn inside an outline for their type, sized by references, with the
+  reference edges among them. A search result opens among the entities of its sub-domain.
 - **Search and filters** (left): search names, titles and paths, filter by node type, and
   limit search and the overview to Docs, Code, Data or Assets. The button beside the search
   box collapses the panel.
@@ -96,6 +103,74 @@ binds to `127.0.0.1` by default, uses only the Python standard library and a ven
 of [force-graph](https://github.com/vasturiano/force-graph) (MIT), makes no network
 requests, and serves source and images only for files that are nodes in the graph. Each node page opens with a `#node-id` URL that
 can be bookmarked.
+
+## Ontology
+
+`k-graph-ontology` groups a graph's nodes into a four-level tree, the way the explorer's
+Ontology view and the memory bank's `ontology` tool show them:
+
+```sh
+k-graph-ontology knowledge-graph.json                         # print domains and sub-domains
+k-graph-ontology knowledge-graph.json --output ontology.json  # also write the tree with node IDs
+```
+
+| Level | Made from |
+|---|---|
+| Domain | The repository's folders, split into about `--domains N` (default 10) groups of similar size: the largest folder is split into its subfolders until there are enough groups. Each file weighs the square root of its node count, so a folder of images or a few large data files do not dominate. |
+| Sub-domain | The same split within each domain (`--subdomains N`, default 8), at most two folder levels down. A folder with one subfolder and nothing else is skipped over; small leftovers are folded into `other`. |
+| Type | What a node is: `class`, `method`, `function`, `interface`, `struct`, `enum`, `enum member`, `record`, `test` and `test class` (symbols in test folders or files), `code file`, `data file`, `test file`, `workflow`, `data key`, `document`, `section`, `image`, `PDF`, `audio`, `font`, `3D model`. |
+| Entity | The graph's nodes. |
+
+The tree is computed from the graph, deterministically and without a model: the same graph
+always gives the same tree. Symbol types need a graph built by this version, which records each
+symbol's `kind`; an older graph shows them as `symbol`.
+
+## Memory bank for coding agents
+
+`k-graph-mcp` serves the graph, the ontology and notes that agents save to Claude Code (or any
+[MCP](https://modelcontextprotocol.io) client) over stdio. It uses only the Python standard
+library, runs locally, makes no network requests, and reads the graph from
+`docs/k-graph/knowledge-graph.json`, `knowledge-graph.json` or `.k-graph/knowledge-graph.json`
+in the project folder, whichever exists (or `--graph`). It reloads the graph when the file
+changes.
+
+Register it in the repository you work on:
+
+```sh
+claude mcp add k-graph -- k-graph-mcp            # or with the full path to k-graph-mcp
+k-graph-mcp --print-config                       # the .mcp.json and hook settings for this install
+```
+
+| Tool | Use |
+|---|---|
+| `overview` | The map: graph size and age, files changed since it was built, domains and sub-domains with their commonest types, the most-referenced documents and code, and the number of notes. |
+| `search` | Nodes whose name, path or section text contains every word; exact names first. Filter by `type` (from the ontology) or `domain`. Matching notes are listed too. |
+| `node` | One node by ID, path, `path:line` or name: its place in the ontology, source lines, every link with its cited text and whether that text is still at the cited line, and notes about it. |
+| `related` | Before editing a file, folder or symbol: the documents that describe or link to it, grouped by document with the names they matched, what it refers to, and notes anchored to it. |
+| `ontology` | Browse domains › sub-domains › types; a type lists its most-referenced nodes. |
+| `recall` | Saved notes, best match or newest first, or only those about a path. |
+| `remember` | Save a note for later sessions, anchored to paths, `path:line`, names or node IDs, with tags. |
+| `forget` | Delete a note. |
+| `rebuild` | Regenerate the graph from the current files, honouring `.kgraphignore`. |
+
+The server tells Claude when to use each tool: start with `overview` and `recall`, call
+`related` before changing a file, and `remember` lessons a later session would want.
+
+**Notes** are kept in `.k-graph/memory.jsonl` in the repository (or `--notes PATH`), one JSON
+object per line. Commit the file to share notes with other people and machines, or ignore it to
+keep them local. An anchor records the node's path, kind and name rather than its line, so a note
+follows a method that moves. When an anchored file is deleted, or the name is no longer in it,
+`recall`, `node` and `related` mark the note stale. Don't save secrets in notes: they are
+plain text.
+
+**Hooks** bring the memory to Claude without a tool call. `k-graph-mcp --hook` reads a Claude
+Code hook event on stdin. On `SessionStart` it prints a one-paragraph orientation (domains, graph
+age, number of notes). On `UserPromptSubmit` it looks up the code names, `backticked` terms and
+paths in the prompt and prints the matching nodes, the documents that describe them, and notes
+about them, or nothing if none match. Claude Code adds what a hook prints to the conversation. Add both to
+`.claude/settings.local.json` (the paths are specific to your machine; `--print-config` prints
+the entry). A hook never blocks a prompt: on any problem it prints to stderr and exits 0. With a
+60 MB graph each prompt takes about a second.
 
 ## GitHub Actions
 
@@ -155,7 +230,7 @@ Every file node's ID is `file:` plus its URL-encoded path.
 | `section` | A document split at `#` headings (headings inside code fences are ignored). Holds `title` and `text`. |
 | `file` | A source code or data file. |
 | `asset` | Artwork and other binary files: images, PDFs, fonts, audio and 3D models. Records `bytes`; content is not read, and `start_line`/`end_line` are 0. |
-| `symbol` | Named declarations parsed by tree-sitter from Python, JavaScript, TypeScript, C# (classes, structs, records, interfaces, enums and enum members, methods, delegates), GDScript, Java, Go, Rust, C and C++. |
+| `symbol` | Named declarations parsed by tree-sitter from Python, JavaScript, TypeScript, C# (classes, structs, records, interfaces, enums and enum members, methods, delegates), GDScript, Java, Go, Rust, C and C++. Records `name` and `kind` (`class`, `method`, `function`, `enum member`, …; a function inside a class is a `method`). |
 | `data_key` | Keys in JSON and YAML files. CSV and TOML files get file nodes only. |
 
 | Edge | Meaning and evidence |
