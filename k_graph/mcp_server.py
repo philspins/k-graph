@@ -36,8 +36,13 @@ a path and line), grouped into domains, sub-domains and types, plus notes that a
   something lives), save it with remember, anchored to the files or symbols it is about. Keep each
   note short and factual; do not save secrets.
 - Links are candidates found by name matching, not proof that code implements a rule. A link or
-  note marked stale no longer matches the files: check it before relying on it.
-- If the graph is older than recent changes, call rebuild."""
+  note marked stale no longer matches the files: check it before relying on it. A note flagged
+  "changed" is about code that was edited after the note was saved: read the code, and if the note
+  still holds, call reaffirm; if not, forget it and remember the corrected version.
+- If the graph is older than recent changes, call rebuild.
+- Domains and sub-domains are named by concept in the repository's .kgraph-ontology file (lines
+  like "Rules engine > Combat: ^src/combat/"). When asked to improve the grouping, or when the
+  domains are only folder or file-kind names, edit that file; the memory bank regroups at once."""
 
 STRING = {"type": "string"}
 TOOLS = [
@@ -90,6 +95,11 @@ TOOLS = [
     {"name": "forget", "readOnly": False,
      "description": "Delete a saved note by its ID (from recall), for a note that is wrong or obsolete.",
      "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": STRING}}},
+    {"name": "reaffirm", "readOnly": False,
+     "description": "Record that a saved note still holds for the code it is about as it stands now, after you "
+                    "have checked it against that code (recall flags notes whose code changed). Re-stamps the "
+                    "note's anchors; never edits its text. Anchors whose code is gone cannot be reaffirmed.",
+     "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": STRING}}},
     {"name": "rebuild", "readOnly": False,
      "description": "Regenerate the knowledge graph from the repository's current files (honouring its "
                     ".kgraphignore). Use when overview says files changed since the graph was built.",
@@ -116,6 +126,8 @@ def call_tool(bank, name, arguments):
         return bank.remember(arguments["text"], arguments.get("about") or (), arguments.get("tags") or ())
     if name == "forget":
         return bank.forget(arguments["id"])
+    if name == "reaffirm":
+        return bank.reaffirm(arguments["id"])
     if name == "rebuild":
         with redirect_stdout(sys.stderr):  # stdout carries the protocol
             return bank.rebuild()
@@ -237,12 +249,21 @@ def main(argv=None):
     parser.add_argument("--hook", action="store_true",
                         help="Run as a Claude Code SessionStart or UserPromptSubmit hook: read the event from "
                              "stdin and print context for it")
+    parser.add_argument("--stamp", action="store_true",
+                        help="Record a code hash on saved notes that lack one, trusting the code as it is now "
+                             "(notes whose code has changed are left for reaffirm), then exit")
     parser.add_argument("--print-config", action="store_true",
                         help="Print the .mcp.json and .claude/settings.local.json entries for Claude Code")
     args = parser.parse_args(argv)
     if args.print_config:
         for name, value in config(args.repository).items():
             print(f"# {name}\n{json.dumps(value, indent=2)}\n")
+        return
+    if args.stamp:
+        try:
+            print(MemoryBank(args.repository or Path.cwd(), args.graph, args.notes).stamp())
+        except MemoryBankError as problem:
+            parser.exit(1, f"k-graph-mcp: {problem}\n")
         return
     if args.hook:
         # A hook must never block the prompt: any problem is reported on stderr and ignored.

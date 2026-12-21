@@ -55,7 +55,7 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Healing", self.bank.search("code", type="section"))
         self.assertIn("0 nodes", self.bank.search("damage", domain="nope"))
         node = self.bank.node("DamageRules")
-        self.assertIn("Ontology: src › src › class", node)
+        self.assertIn("Ontology: Source code › src › class", node)
         self.assertIn("static class DamageRules {", node)
         self.assertIn("“DamageRules” at docs/rules.md:2, code ✓", node)
         related = self.bank.related("src/DamageRules.cs")
@@ -65,9 +65,19 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Refers to", self.bank.related("docs/rules.md"))
         self.assertIn("docs/", self.bank.related("docs").splitlines()[0])
         self.assertIn("id: domain:", self.bank.ontology())
-        self.assertIn("[domain]", self.bank.ontology("docs"))
+        self.assertIn("[domain]", self.bank.ontology("Documentation"))
+        self.assertIn("[subdomain]", self.bank.ontology("docs"))
         with self.assertRaises(MemoryBankError):
             self.bank.ontology("nope")
+
+    def test_ontology_follows_the_rules_file(self):
+        self.assertIn("[domain]", self.bank.ontology("Documentation"))
+        rules = self.root / ".kgraph-ontology"
+        rules.write_text("Combat rules: ^(docs|src)/\n", encoding="utf-8")
+        self.assertIn("Combat rules (", self.bank.overview())
+        rules.write_text("not a rule\n", encoding="utf-8")
+        with self.assertRaises(MemoryBankError):
+            self.bank.overview()
 
     def test_notes_are_anchored_recalled_flagged_when_stale_and_forgotten(self):
         saved = self.bank.remember("Hurt never kills; death is checked by the caller.",
@@ -76,7 +86,9 @@ class MemoryTests(unittest.TestCase):
         note_id = saved.split("[", 1)[1].split(",", 1)[0]
         stored = json.loads((self.root / ".k-graph" / "memory.jsonl").read_text(encoding="utf-8"))
         self.assertEqual(stored["tags"], ["rules"])
-        self.assertEqual(stored["about"][0], {"path": "src/DamageRules.cs", "label": "symbol", "line": 2, "name": "Hurt"})
+        self.assertEqual(stored["about"][0], {"path": "src/DamageRules.cs", "label": "symbol", "line": 2, "name": "Hurt",
+                                              "hash": self.bank.code_hash("src/DamageRules.cs", 2, 2)})
+        self.assertNotIn("hash", stored["about"][1])  # a whole-file anchor only records that it exists
         self.assertIn(note_id, self.bank.recall("death caller"))
         self.assertIn(note_id, self.bank.recall(about="src/DamageRules.cs"))
         self.assertIn(note_id, self.bank.recall(about="src"))
@@ -90,6 +102,7 @@ class MemoryTests(unittest.TestCase):
             generate_main([str(self.root), "--output", str(self.graph)])
         self.assertIn("Hurt at src/DamageRules.cs:3", self.bank.recall())
         self.assertNotIn("stale", self.bank.recall())
+        self.assertNotIn("changed", self.bank.recall())
         # Renamed: the note is flagged.
         (self.root / "src" / "DamageRules.cs").write_text(
             "static class DamageRules {\n  static void Harm() {}\n}\n", encoding="utf-8")
@@ -100,6 +113,78 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("No saved notes", self.bank.recall())
         with self.assertRaises(MemoryBankError):
             self.bank.forget(note_id)
+
+    def write_hurt(self, body):
+        (self.root / "src" / "DamageRules.cs").write_text(
+            f"static class DamageRules {{\n  static void Hurt() {{{body}}}\n}}\n", encoding="utf-8")
+        self.bank.rebuild()
+
+    def note_id(self, saved):
+        return saved.split("[", 1)[1].split(",", 1)[0]
+
+    def test_a_note_is_flagged_changed_when_its_code_is_edited_and_reaffirmed_once_checked(self):
+        note_id = self.note_id(self.bank.remember("Hurt never kills.", about=["Hurt"]))
+        self.assertEqual(self.bank.check_notes()[0], {"current": 1})
+        # Re-indenting and moving the code do not change its hash.
+        self.write_hurt("")
+        self.assertEqual(self.bank.check_notes()[0], {"current": 1})
+        self.write_hurt(" Die(); ")
+        recalled = self.bank.recall()
+        self.assertIn("changed since this note was saved", recalled)
+        self.assertIn("call reaffirm", recalled)
+        self.assertEqual(self.bank.check_notes(), ({"changed": 1}, [note_id]))
+        self.assertIn(note_id, self.bank.drift_line())
+        self.assertIn("1 notes need a look (1 changed)", self.bank.overview())
+        self.assertIn("1 notes need a look (1 changed)", self.bank.session_context())
+        before = (self.root / ".k-graph" / "memory.jsonl").read_text(encoding="utf-8")
+        self.assertIn("re-stamped 1 anchor", self.bank.reaffirm(note_id))
+        stored = json.loads((self.root / ".k-graph" / "memory.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(stored["text"], json.loads(before)["text"])
+        self.assertIn("reaffirmed", stored)
+        self.assertEqual(self.bank.check_notes()[0], {"current": 1})
+        self.assertEqual(self.bank.drift_line(), "")
+        self.assertNotIn("need a look", self.bank.session_context())
+        self.assertIn("needed no re-stamping", self.bank.reaffirm(note_id))
+        with self.assertRaises(MemoryBankError):
+            self.bank.reaffirm("note-missing")
+
+    def test_a_note_about_code_that_is_gone_cannot_be_reaffirmed(self):
+        note_id = self.note_id(self.bank.remember("Hurt never kills.", about=["Hurt"]))
+        (self.root / "src" / "DamageRules.cs").write_text("static class DamageRules {\n  static void Harm() {}\n}\n",
+                                                          encoding="utf-8")
+        self.bank.rebuild()
+        self.assertEqual(self.bank.check_notes(), ({"gone": 1}, [note_id]))
+        self.assertIn("Forget the note", self.bank.reaffirm(note_id))
+        self.assertEqual(self.bank.check_notes()[0], {"gone": 1})
+
+    def test_notes_saved_without_a_hash_are_unstamped_until_stamped(self):
+        note_id = self.note_id(self.bank.remember("Hurt never kills.", about=["Hurt"]))
+        notes = self.root / ".k-graph" / "memory.jsonl"
+        legacy = json.loads(notes.read_text(encoding="utf-8"))
+        del legacy["about"][0]["hash"]
+        notes.write_text(json.dumps(legacy) + "\n" + '{"id": "hand-edited", "text": "broken"\n', encoding="utf-8")
+        self.assertEqual(self.bank.check_notes(), ({"unstamped": 1}, []))
+        self.assertNotIn("check before relying", self.bank.recall())
+        self.assertEqual(self.bank.stamp(), "Stamped 1 notes.")
+        self.assertEqual(self.bank.check_notes()[0], {"current": 1})
+        self.assertEqual(self.bank.stamp(), "Stamped 0 notes.")
+        self.assertIn("broken", notes.read_text(encoding="utf-8"))  # other lines are kept as they were
+        # A note whose code changed after it was stamped is not stamped again by --stamp.
+        self.write_hurt(" Die(); ")
+        self.bank.stamp()
+        self.assertEqual(self.bank.check_notes(), ({"changed": 1}, [note_id]))
+
+    def test_reaffirm_tool_and_stamp_command(self):
+        note_id = self.note_id(self.bank.remember("Hurt never kills.", about=["Hurt"]))
+        self.write_hurt(" Die(); ")
+        reply = handle(self.bank, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                   "params": {"name": "reaffirm", "arguments": {"id": note_id}}})
+        self.assertFalse(reply["result"]["isError"])
+        self.assertIn("Reaffirmed", reply["result"]["content"][0]["text"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            mcp_main(["--repository", str(self.root), "--stamp"])
+        self.assertEqual(out.getvalue().strip(), "Stamped 0 notes.")
 
     def test_type_filter_ignores_case(self):
         (self.root / "art").mkdir()

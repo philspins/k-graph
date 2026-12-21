@@ -10,37 +10,28 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from .ontology import LEVELS, Ontology, node_type
+from .ontology import LEVELS, RULES_FILE, Ontology, category, load_rules, node_type
 
 LABEL_ORDER = {"section": 0, "symbol": 1, "data_key": 2, "document": 3, "file": 4, "asset": 5}
 CATEGORIES = ("doc", "code", "data", "asset")
-LABEL_CATEGORIES = {"section": "doc", "document": "doc", "symbol": "code", "data_key": "data", "asset": "asset"}
-DATA_SUFFIXES = (".json", ".yaml", ".yml", ".csv", ".toml")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
           ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp"}
 STATIC = {"force-graph.min.js": "text/javascript; charset=utf-8"}
 
 
-def category(node):
-    """A node's category; graphs written before categories existed get one from label and path."""
-    props = node["properties"]
-    if "category" in props:
-        return props["category"]
-    if node["label"] in LABEL_CATEGORIES:
-        return LABEL_CATEGORIES[node["label"]]
-    path = props["path"].lower()
-    return "doc" if path.endswith((".md", ".markdown", ".txt", ".rst")) else \
-        "data" if path.endswith(DATA_SUFFIXES) else "code"
-
-
 class GraphIndex:
     """Read-only lookups over a persisted SimplePropertyGraphStore JSON file."""
 
-    def __init__(self, graph_path, repository=None):
+    def __init__(self, graph_path, repository=None, rules=None):
         data = json.loads(Path(graph_path).read_text(encoding="utf-8"))
         self.nodes = data.get("nodes", {})
         self.edges = list(data.get("relations", {}).values())
         self.repository = Path(repository).resolve() if repository else None
+        # Concept names for the ontology: the given rules file, else the repository's own.
+        if rules is None and self.repository and (self.repository / RULES_FILE).is_file():
+            rules = self.repository / RULES_FILE
+        self.rules_path = Path(rules) if rules else None
+        self.rules = load_rules(self.rules_path) if self.rules_path else []
         self.outgoing = defaultdict(list)
         self.incoming = defaultdict(list)
         for edge in self.edges:
@@ -72,6 +63,7 @@ class GraphIndex:
             "edge_labels": Counter(edge["label"] for edge in self.edges),
             "match_kinds": Counter(edge["properties"].get("match", "unknown") for edge in mentions),
             "repository": self.repository is not None,
+            "rules": str(self.rules_path) if self.rules_path else None,
             "files": len(self.paths),
             "missing_files": len(self.missing_files),
         }
@@ -93,7 +85,7 @@ class GraphIndex:
     def ontology(self):
         """Domains, sub-domains and types for the graph's nodes, built on first use."""
         if self._ontology is None:
-            self._ontology = Ontology(self.nodes)
+            self._ontology = Ontology(self.nodes, rules=self.rules)
         return self._ontology
 
     def placement(self, node_id):
@@ -105,7 +97,8 @@ class GraphIndex:
     def ontology_view(self, level="domain", scope=None, limit=300, categories=CATEGORIES):
         """One level of the ontology under scope (an item ID; None for everything): its items, or
         for the entity level its most-referenced nodes, each grouped under its parent (an entity
-        under its type), and the reference edges among them, counted between groups."""
+        under its type) inside the parent's parent (`outer`), and the reference edges among
+        them, counted between groups."""
         ontology = self.ontology
         if level not in LEVELS:
             raise ValueError(f"unknown level {level!r}")
@@ -121,7 +114,10 @@ class GraphIndex:
         if level == "entity":
             chosen = sorted(members, key=lambda node_id: (-self.weights[node_id], node_id))[:limit]
             selected = set(chosen)
-            nodes = [{**self.summary(node_id), "group": self.types[node_id]} for node_id in chosen]
+            nodes = []
+            for node_id in chosen:
+                _, sub_id, type_id = ontology.placement[node_id]
+                nodes.append({**self.summary(node_id), **self._groups(type_id, sub_id)})
             links = [
                 {"source": edge["source_id"], "target": edge["target_id"], "label": edge["label"],
                  "match": edge["properties"].get("match")}
@@ -142,7 +138,7 @@ class GraphIndex:
             parent = item["parent"]
             nodes.append({"id": item_id, "label": level, "title": item["name"], "path": item["path"],
                           "count": count, "degree": count, "category": cats[item_id].most_common(1)[0][0],
-                          "group": parent, "group_title": ontology.items[parent]["name"] if parent else None,
+                          **self._groups(parent, ontology.items[parent]["parent"] if parent else None),
                           "types": types[item_id].most_common(4), "aggregate": True})
         weights = Counter()
         for edge in self.edges:
@@ -153,6 +149,13 @@ class GraphIndex:
                  for (source, target), weight in sorted(weights.items())]
         return {"level": level, "scope": scope, "crumbs": crumbs, "nodes": nodes, "links": links,
                 "total": len(members)}
+
+    def _groups(self, group, outer):
+        """The ontology items a node of the view is drawn inside: its group (parent) and the
+        group's own parent (outer), each with its title, or None."""
+        items = self.ontology.items
+        return {"group": group, "group_title": items[group]["name"] if group else None,
+                "outer": outer, "outer_title": items[outer]["name"] if outer else None}
 
     def search(self, query, label=None, limit=50, categories=None):
         query = query.strip().lower()
@@ -325,6 +328,9 @@ def main(argv=None):
     parser.add_argument("graph", type=Path, help="Graph JSON written by k-graph")
     parser.add_argument("--repository", type=Path,
                         help="Repository the graph was built from, to show source lines and check evidence")
+    parser.add_argument("--ontology", type=Path, metavar="PATH",
+                        help=f"Rules file naming the ontology's domains by concept (default: {RULES_FILE} "
+                             "in --repository, if present)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -338,7 +344,7 @@ def main(argv=None):
             hint = "\nRemove the trailing backslash from the --repository path."
         parser.exit(1, f"k-graph-explore: --repository is not a directory: {args.repository}{hint}\n")
     try:
-        index = GraphIndex(args.graph, args.repository)
+        index = GraphIndex(args.graph, args.repository, args.ontology)
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph-explore: {error}\n")
     server = ThreadingHTTPServer((args.host, args.port), make_handler(index))

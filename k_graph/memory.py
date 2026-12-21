@@ -14,17 +14,20 @@ import json
 import os
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from .explore import LABEL_ORDER, GraphIndex
-from .ontology import outline
+from .ontology import RULES_FILE, outline
 
 GRAPH_CANDIDATES = ("docs/k-graph/knowledge-graph.json", "knowledge-graph.json", ".k-graph/knowledge-graph.json")
 NOTES = ".k-graph/memory.jsonl"
 CONTAINERS = {"file", "document"}
+# Worst first: how a note is summarized when its anchors differ.
+STATES = ("gone", "changed", "unstamped", "moved", "current", "unverified")
+CHECK_LIMIT = 500  # anchors checked per session-start summary, so a hook stays fast
 WORDS = re.compile(r"[A-Za-z0-9_][\w.\-/]*")
 STOPWORDS = {
     "a", "about", "all", "an", "and", "any", "are", "as", "at", "be", "but", "by", "can", "do", "does",
@@ -77,6 +80,7 @@ class MemoryBank:
         self.notes_path = Path(notes).resolve() if notes else self.repository / NOTES
         self._index = None
         self._stamp = None
+        self._source = {}
 
     # ---------- graph access ----------
 
@@ -88,9 +92,18 @@ class MemoryBank:
             raise MemoryBankError(
                 f"No knowledge graph at {self.graph_path}. Build one with the rebuild tool, or run "
                 f"k-graph {self.repository} --output {self.graph_path}") from None
-        stamp = (stat.st_mtime_ns, stat.st_size)
+        rules = self.repository / RULES_FILE
+        try:  # editing the ontology rules regroups the graph too
+            rules_stat = rules.stat()
+            rules_stamp = (rules_stat.st_mtime_ns, rules_stat.st_size)
+        except OSError:
+            rules_stamp = None
+        stamp = (stat.st_mtime_ns, stat.st_size, rules_stamp)
         if stamp != self._stamp:
-            self._index = GraphIndex(self.graph_path, self.repository)
+            try:
+                self._index = GraphIndex(self.graph_path, self.repository)
+            except ValueError as error:  # a rules file line it cannot read
+                raise MemoryBankError(str(error)) from None
             self._by_path, self._by_name = defaultdict(list), defaultdict(list)
             for node_id, node in self._index.nodes.items():
                 props = node["properties"]
@@ -198,10 +211,12 @@ class MemoryBank:
         top = sorted(index.nodes, key=lambda node_id: -index.weights[node_id])
         docs = [node_id for node_id in top if index.categories[node_id] == "doc"][:8]
         code = [node_id for node_id in top if index.categories[node_id] in ("code", "data")][:8]
+        drift = self.drift_line()
         lines = [
             f"Knowledge graph of {self.repository.name}: {stats['nodes']:,} nodes, {stats['edges']:,} edges "
             f"({self.freshness_line()}).",
             f"Notes: {len(notes)} saved" + (f"; tags: {', '.join(tags)}" if tags else "") + ".",
+            *([drift] if drift else []),
             "",
             "Ontology (domain › sub-domain: commonest types). Drill in with the ontology tool:",
             outline(index.ontology),
@@ -447,38 +462,201 @@ class MemoryBank:
         anchor = {"path": props["path"], "label": node["label"], "line": props["start_line"]}
         if node["label"] not in CONTAINERS | {"asset"}:
             anchor["name"] = props.get("name") or props.get("title")
+            stamp = self.code_hash(props["path"], props["start_line"], props["end_line"])
+            if stamp:
+                anchor["hash"] = stamp
         return anchor
 
-    def anchor_status(self, anchor):
-        """(ok, description) for an anchor against the current graph and files."""
+    def code_hash(self, path, start, end):
+        """A short hash of the lines start..end of a file as they are now, ignoring indentation and
+        blank lines, so moving or re-indenting code does not change it. None if unreadable."""
+        file = self.repository / path
+        try:
+            stat = file.stat()
+            key = (stat.st_mtime_ns, stat.st_size)
+            if self._source.get(path, (None,))[0] != key:
+                text = file.read_text(encoding="utf-8")
+                self._source[path] = (key, text.splitlines())
+        except (OSError, UnicodeDecodeError):
+            return None
+        lines = self._source[path][1][max(start, 1) - 1:end]
+        body = "\n".join(line.strip() for line in lines if line.strip())
+        return hashlib.sha1(body.encode("utf-8")).hexdigest()[:12]
+
+    def _candidates(self, anchor):
+        """Nodes in the anchor's file with its label and name, from the current graph."""
+        index = self.index
+        return [node_id for node_id in self._by_path.get(anchor["path"], ())
+                if index.nodes[node_id]["label"] == anchor["label"]
+                and (index.nodes[node_id]["properties"].get("name") or index.nodes[node_id]["properties"].get("title"))
+                == anchor["name"]]
+
+    def _nearest(self, node_ids, line):
+        nodes = self.index.nodes
+        return min(node_ids, key=lambda node_id: abs(nodes[node_id]["properties"]["start_line"] - line))
+
+    def anchor_state(self, anchor):
+        """(state, description) for an anchor against the current graph and files.
+
+        States: current (same code, same place); moved (same code, other line); changed (the name
+        is there but its code differs from when the note was saved); gone (file or name missing);
+        unstamped (saved without a code hash: only the name is checked); unverified (no graph).
+        Anchors on a whole file or asset only record that it exists.
+        """
         path = anchor["path"]
         if anchor.get("name") is None:
             if (self.repository / path).exists():
-                return True, path
-            return False, f"{path} (stale: no longer exists)"
+                return "current", path
+            return "gone", f"{path} (stale: no longer exists)"
         try:
             index = self.index
         except MemoryBankError:
             exists = (self.repository / path).exists()
-            return exists, f"{anchor['name']} in {path} ({'unverified: no graph' if exists else 'stale: the file no longer exists'})"
-        same = [node_id for node_id in self._by_path.get(path, ())
-                if index.nodes[node_id]["label"] == anchor["label"]
-                and (index.nodes[node_id]["properties"].get("name") or index.nodes[node_id]["properties"].get("title"))
-                == anchor["name"]]
-        if same:
-            best = min(same, key=lambda node_id: abs(index.nodes[node_id]["properties"]["start_line"] - anchor.get("line", 0)))
-            return True, f"{anchor['name']} at {path}:{index.nodes[best]['properties']['start_line']}"
-        if not (self.repository / path).exists():
-            return False, f"{anchor['name']} in {path} (stale: the file no longer exists)"
-        return False, f"{anchor['name']} in {path} (stale: no {anchor['label']} by that name there now)"
+            return ("unverified" if exists else "gone"), \
+                f"{anchor['name']} in {path} ({'unverified: no graph' if exists else 'stale: the file no longer exists'})"
+        same = self._candidates(anchor)
+        if not same:
+            if not (self.repository / path).exists():
+                return "gone", f"{anchor['name']} in {path} (stale: the file no longer exists)"
+            return "gone", f"{anchor['name']} in {path} (stale: no {anchor['label']} by that name there now)"
+        line = anchor.get("line", 0)
+        stored = anchor.get("hash")
+        if stored is None:
+            best = self._nearest(same, line)
+            return "unstamped", f"{anchor['name']} at {path}:{index.nodes[best]['properties']['start_line']}"
+        same_code = [node_id for node_id in same
+                     if self.code_hash(path, index.nodes[node_id]["properties"]["start_line"],
+                                       index.nodes[node_id]["properties"]["end_line"]) == stored]
+        best = self._nearest(same_code or same, line)
+        where = f"{anchor['name']} at {path}:{index.nodes[best]['properties']['start_line']}"
+        if not same_code:
+            return "changed", f"{where} (changed since this note was saved)"
+        return ("current" if index.nodes[best]["properties"]["start_line"] == line else "moved"), where
 
     def format_note(self, note):
-        anchors = [self.anchor_status(anchor) for anchor in note.get("about", [])]
-        stale = any(not ok for ok, _ in anchors)
+        anchors = [self.anchor_state(anchor) for anchor in note.get("about", [])]
+        states = {state for state, _ in anchors}
         about = f" · about: {'; '.join(text for _, text in anchors)}" if anchors else ""
         tags = f" · tags: {', '.join(note['tags'])}" if note.get("tags") else ""
-        flag = " · ⚠ check before relying on it: an anchor is stale" if stale else ""
+        flags = []
+        if "gone" in states:
+            flags.append("an anchor is stale")
+        if "changed" in states:
+            flags.append("the code it is about has changed since the note was saved; once checked, call reaffirm")
+        flag = f" · ⚠ check before relying on it: {'; '.join(flags)}" if flags else ""
         return f"- [{note['id']}, {note.get('created', '')[:10]}] {note['text']}{about}{tags}{flag}"
+
+    def note_state(self, note, budget=None):
+        """The worst anchor state of a note (see STATES), 'current' if it has no anchors."""
+        found = {self.anchor_state(anchor)[0] for anchor in note.get("about", [])[:budget]}
+        return next((state for state in STATES if state in found), "current")
+
+    def check_notes(self, limit=CHECK_LIMIT):
+        """Count notes by state, newest first, stopping after `limit` anchors: (counts, attention
+        IDs). Attention lists notes whose code changed or is gone."""
+        counts, attention, budget = Counter(), [], limit
+        for note in reversed(self.notes()):
+            if budget <= 0:
+                break
+            budget -= len(note.get("about", []))
+            state = self.note_state(note)
+            counts[state] += 1
+            if state in ("gone", "changed"):
+                attention.append(note["id"])
+        return counts, attention
+
+    def drift_line(self):
+        """One line on notes needing a look, or '' when every checked note is fine."""
+        try:
+            counts, attention = self.check_notes()
+        except MemoryBankError:
+            return ""
+        if not attention:
+            return ""
+        parts = [f"{counts[state]} {state}" for state in ("changed", "gone") if counts[state]]
+        shown = ", ".join(attention[:3]) + (f" and {len(attention) - 3} more" if len(attention) > 3 else "")
+        return f"{len(attention)} notes need a look ({', '.join(parts)}): {shown}."
+
+    def _update_note(self, note_id, change):
+        """Rewrite one note through change(note) -> bool, keeping every other line as it is."""
+        try:
+            lines = self.notes_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        found = changed = False
+        for number, line in enumerate(lines):
+            try:
+                note = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(note, dict) and note.get("id") == note_id:
+                found = True
+                if change(note):
+                    lines[number], changed = json.dumps(note, ensure_ascii=False), True
+        if not found:
+            raise MemoryBankError(f"No note {note_id!r}.")
+        if changed:
+            temporary = self.notes_path.with_suffix(".tmp")
+            temporary.write_text("".join(line + "\n" for line in lines), encoding="utf-8", newline="\n")
+            os.replace(temporary, self.notes_path)
+        return changed
+
+    def _restamp(self, note, states):
+        """Re-record hash and line on the note's named anchors that are in `states`; returns how many."""
+        count = 0
+        for anchor in note.get("about", []):
+            if anchor.get("name") is None or self.anchor_state(anchor)[0] not in states:
+                continue
+            node_id = self._nearest(self._candidates(anchor), anchor.get("line", 0))
+            props = self.index.nodes[node_id]["properties"]
+            stamp = self.code_hash(props["path"], props["start_line"], props["end_line"])
+            if stamp:
+                anchor["hash"], anchor["line"] = stamp, props["start_line"]
+                count += 1
+        return count
+
+    def reaffirm(self, note_id):
+        """Record that a note still holds for the code it is about as it is now. Call this only after
+        checking the note against that code. The note's text is never changed."""
+        counts = []
+
+        def change(note):
+            counts.append(self._restamp(note, ("changed", "unstamped")))
+            if counts[-1]:
+                note["reaffirmed"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            return bool(counts[-1])
+
+        self.index  # noqa: B018 - raises with advice when there is no graph
+        self._update_note(note_id, change)
+        note = next(note for note in self.notes() if note["id"] == note_id)
+        gone = [text for state, text in map(self.anchor_state, note.get("about", [])) if state == "gone"]
+        message = (f"Reaffirmed {note_id}: re-stamped {counts[0]} anchor(s) to the current code."
+                   if counts[0] else f"{note_id} needed no re-stamping.")
+        if gone:
+            message += (" Anchors that no longer exist cannot be reaffirmed: " + "; ".join(gone)
+                        + ". Forget the note and save it again about the new code.")
+        return message
+
+    def stamp(self):
+        """Backfill code hashes on notes saved without them, trusting the code as it is now. A note
+        whose code has changed since it was stamped is never touched: check it, then reaffirm."""
+        stamped, lost = [], []
+        for note in self.notes():
+            count = []
+
+            def change(target, count=count):
+                count.append(self._restamp(target, ("unstamped",)))
+                return count[-1] > 0
+
+            self._update_note(note["id"], change)
+            if count[0]:
+                stamped.append(note["id"])
+            if any(state == "gone" for state, _ in map(self.anchor_state, note.get("about", []))):
+                lost.append(note["id"])
+        message = f"Stamped {len(stamped)} notes."
+        if lost:
+            message += f" {len(lost)} notes point at code that no longer exists: {', '.join(lost)}."
+        return message
 
     def notes_about(self, paths):
         """Notes anchored to any of the paths, or under a folder among them."""
@@ -590,8 +768,10 @@ class MemoryBank:
         notes = self.notes()
         domains = ", ".join(f"{index.ontology.items[d]['name']} ({index.ontology.items[d]['count']:,})"
                             for d in index.ontology.roots)
+        drift = self.drift_line()
         return (f"k-graph memory for {self.repository.name}: a knowledge graph of {len(index.nodes):,} nodes linking "
-                f"docs to the code and data they name ({self.freshness_line()}), and {len(notes)} saved notes. "
+                f"docs to the code and data they name ({self.freshness_line()}), and {len(notes)} saved notes"
+                f"{'; ' + drift if drift else '.'} "
                 f"Domains: {domains}. Before changing a file, call the k-graph related tool on it to find the "
                 f"documents that describe it and notes about it; save lasting lessons with remember.")
 
