@@ -355,6 +355,34 @@ about them, or nothing if none match. Claude Code adds what a hook prints to the
 the entry). A hook never blocks a prompt: on any problem it prints to stderr and exits 0. With a
 60 MB graph each prompt takes about a second.
 
+## Measure it
+
+```sh
+k-graph-bench drift                                       # do notes notice edited, moved and deleted code?
+k-graph-bench related  --repository R --graph G           # does related find the documents grep finds?
+k-graph-bench hook     --repository R --prompts mine.txt  # does the hook recognise names in prompts?
+k-graph-bench latency  --repository R                     # tokens and milliseconds per tool and hook
+k-graph-bench all      --repository R --format json
+```
+
+`drift` builds a small repository, saves a note about each class, edits some, moves some and
+deletes some, and counts how many notes notice: edits must be flagged *changed*, deletions *gone*,
+and moved or re-indented code must stay quiet. The others sample files and names from the graph
+with a fixed `--seed`. `related` compares with a plain word-boundary search of the documents for
+the names a file declares and reports what both find, what only the graph finds, and what only grep
+finds (a lone word in prose, for example, is not linked unless you build with `--include-weak`).
+`hook` reports how often the prompt hook names a class when the prompt writes it in backticks, in
+plain words, or as a path, and with `--prompts` how many of your real prompts got any context.
+`latency` reports median and maximum tokens (characters / 4) and median and p95 milliseconds for
+each tool and hook, and the cold graph load time.
+
+To measure real sessions, set `K_GRAPH_LOG=1` where the server and hooks run. Each tool call and hook
+run then appends a line to `.k-graph/usage.jsonl` (when, which, characters returned, milliseconds,
+whether it failed; never prompts, notes or graph content), and `k-graph-mcp --usage` summarizes
+calls, median tokens, latency and how often nothing came back. Add that file to `.gitignore`.
+[docs/AB-BENCHMARK.md](docs/AB-BENCHMARK.md) describes a manual with-and-without comparison for the
+question the offline numbers cannot answer: whether an agent answers better.
+
 ## GitHub Actions
 
 The action generates the graph, then runs `--verify` on it. Add a workflow like this

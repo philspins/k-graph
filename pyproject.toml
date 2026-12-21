@@ -19,6 +19,7 @@ k-graph-explore = "k_graph.explore:main"
 k-graph-ontology = "k_graph.ontology:main"
 k-graph-mcp = "k_graph.mcp_server:main"
 k-graph-diff = "k_graph.diff:main"
+k-graph-bench = "k_graph.bench:main"
 
 [tool.setuptools.packages.find]
 include = ["k_graph*"]
