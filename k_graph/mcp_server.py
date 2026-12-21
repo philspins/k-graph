@@ -15,10 +15,12 @@ import argparse
 import json
 import shutil
 import sys
+import time
 import traceback
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from . import usage
 from .memory import MemoryBank, MemoryBankError
 
 VERSION = "0.1.0"
@@ -166,6 +168,7 @@ def handle(bank, message):
             return error(ident, -32602, f"Unknown tool: {name}")
         if not isinstance(arguments, dict):
             return error(ident, -32602, "arguments must be an object")
+        started = time.perf_counter()
         try:
             text, failed = call_tool(bank, name, arguments), False
         except MemoryBankError as problem:
@@ -175,6 +178,7 @@ def handle(bank, message):
         except Exception:  # report, rather than drop the connection
             traceback.print_exc(file=sys.stderr)
             text, failed = f"{name} failed: {traceback.format_exc(limit=1).strip().splitlines()[-1]}", True
+        usage.record(bank.repository, "tool", name, len(text), (time.perf_counter() - started) * 1000, not failed)
         return result(ident, {"content": [{"type": "text", "text": text}], "isError": failed})
     return error(ident, -32601, f"Method not found: {method}")
 
@@ -258,12 +262,17 @@ def main(argv=None):
     parser.add_argument("--stamp", action="store_true",
                         help="Record a code hash on saved notes that lack one, trusting the code as it is now "
                              "(notes whose code has changed are left for reaffirm), then exit")
+    parser.add_argument("--usage", action="store_true",
+                        help="Summarize .k-graph/usage.jsonl (recorded when K_GRAPH_LOG=1) and exit")
     parser.add_argument("--print-config", action="store_true",
                         help="Print the .mcp.json and .claude/settings.local.json entries for Claude Code")
     args = parser.parse_args(argv)
     if args.print_config:
         for name, value in config(args.repository).items():
             print(f"# {name}\n{json.dumps(value, indent=2)}\n")
+        return
+    if args.usage:
+        print(usage.summarize(usage.read(usage.log_path(args.repository or Path.cwd()))))
         return
     if args.stamp:
         try:
@@ -278,7 +287,10 @@ def main(argv=None):
             if not isinstance(payload, dict):
                 raise ValueError("the hook event is not a JSON object")
             repository = args.repository or Path(payload.get("cwd") or ".")
+            started = time.perf_counter()
             text = hook(MemoryBank(repository, args.graph, args.notes), payload)
+            usage.record(repository, "hook", payload.get("hook_event_name", ""), len(text),
+                         (time.perf_counter() - started) * 1000)
         except Exception as problem:  # noqa: BLE001 - a hook must not fail the prompt
             print(f"k-graph hook: {problem}", file=sys.stderr)
             return
