@@ -19,6 +19,12 @@ inputs:
   include-weak:
     description: Set to "true" to also link lone prose words (noisy)
     default: "false"
+  baseline:
+    description: Path to an earlier graph (for example one built from the pull request's base commit). When set, the action compares it with the new graph and writes the result to the job summary
+    default: ""
+  fail-on:
+    description: Comma-separated comparison findings that fail the job (orphaned-links, lost-documentation, undocumented-new); needs baseline
+    default: ""
 outputs:
   graph:
     description: Path to the generated graph
@@ -38,6 +44,8 @@ runs:
         K_GRAPH_EXCLUDE: ${{ inputs.exclude }}
         K_GRAPH_MAX_TARGET_FILES: ${{ inputs.max-target-files }}
         K_GRAPH_INCLUDE_WEAK: ${{ inputs.include-weak }}
+        K_GRAPH_BASELINE: ${{ inputs.baseline }}
+        K_GRAPH_FAIL_ON: ${{ inputs.fail-on }}
       run: |
         args=(--output "$K_GRAPH_OUTPUT" --max-target-files "$K_GRAPH_MAX_TARGET_FILES")
         while read -r pattern; do
@@ -49,3 +57,7 @@ runs:
         if [ "$K_GRAPH_INCLUDE_WEAK" = "true" ]; then args+=(--include-weak); fi
         python -m k_graph "$K_GRAPH_REPOSITORY" "${args[@]}"
         python -m k_graph "$K_GRAPH_REPOSITORY" --output "$K_GRAPH_OUTPUT" --verify
+        if [ -n "$K_GRAPH_BASELINE" ]; then
+          python -m k_graph.diff "$K_GRAPH_BASELINE" "$K_GRAPH_OUTPUT" --format markdown \
+            ${K_GRAPH_FAIL_ON:+--fail-on "$K_GRAPH_FAIL_ON"} | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        fi
