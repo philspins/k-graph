@@ -228,6 +228,40 @@ The tree is computed from the graph and the rules, deterministically and without
 same graph and rules always give the same tree. Symbol types need a graph built by this version, which records each
 symbol's `kind`; an older graph shows them as `symbol`.
 
+## Compare two graphs
+
+`k-graph-diff` shows what a change did to the links between documents and code:
+
+```sh
+k-graph-diff before.json after.json                       # two graph files
+k-graph-diff --base-ref origin/main docs/k-graph/knowledge-graph.json   # the committed graph, against the file now
+k-graph-diff before.json after.json --fail-on orphaned-links,lost-documentation
+```
+
+| Finding (`--fail-on` name) | Meaning |
+|---|---|
+| Orphaned links (`orphaned-links`) | A document still names something that is no longer in the graph, with the cited text and line. |
+| Lost documentation (`lost-documentation`) | Something that documents named now has no document naming it. |
+| New types no document names (`undocumented-new`) | A class, struct, interface, enum or record that was added and that no document names. |
+
+Nodes are matched by kind, path and name, not by ID, so moving code to another line is not a
+change. By default it only reports and exits 0; `--fail-on` makes it exit 1 for the findings you
+name. It exits 2 when the graphs cannot be compared, including when their receipts show they were
+built with different options (`--force` compares anyway). `--format markdown` and `--format json`
+are also available.
+
+In CI, build the graph for the pull request's base commit (check it out in another folder), then
+pass its graph as the action's `baseline` input. The comparison is written to the job summary, and
+`fail-on` fails the job:
+
+```yaml
+      - uses: philspins/k-graph@<reviewed-commit-sha>
+        with:
+          output: ${{ runner.temp }}/knowledge-graph.json
+          baseline: ${{ runner.temp }}/base-graph.json
+          fail-on: orphaned-links
+```
+
 ## Memory bank for coding agents
 
 `k-graph-mcp` serves the graph, the ontology and notes that agents save to Claude Code (or any
@@ -328,7 +362,8 @@ jobs:
 
 Inputs: `repository` (default `.`), `output`, `include` and `exclude` (newline-separated
 regular expressions),
-`max-target-files`, and `include-weak` (`"true"` to enable). Inputs reach the shell
+`max-target-files`, `include-weak` (`"true"` to enable), and `baseline` and `fail-on`
+(see [Compare two graphs](#compare-two-graphs)). Inputs reach the shell
 through environment variables, not template expansion. The job needs only
 `contents: read`; the graph is uploaded as an artifact and never committed back.
 Artifacts follow GitHub retention and repository access settings, and the graph contains
