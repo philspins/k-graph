@@ -32,6 +32,15 @@ if (-not $env:VIRTUAL_ENV) {
     Write-Host "Activated $env:VIRTUAL_ENV"
 }
 
+# Command-line tools are created when the package is installed, so a venv installed before a
+# tool was added lacks it. Reinstall (editable, so it is quick) if any are missing.
+$Tools = 'k-graph', 'k-graph-ontology', 'k-graph-diff', 'k-graph-mcp', 'k-graph-bench', 'k-graph-explore'
+if ($Tools | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }) {
+    Write-Host 'Some k-graph tools are missing; reinstalling the package...'
+    python -m pip install -q -e (Split-Path -Parent $PSScriptRoot)
+    if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
+}
+
 function Step($Title) { Write-Host "`n=== $Title ===" -ForegroundColor Cyan }
 
 function Invoke-Tool {
