@@ -291,9 +291,169 @@ class OntologyGraphTests(unittest.TestCase):
             ontology_main([str(self.graph), "--output", str(output)])
         self.assertIn("Source code (", out.getvalue())
         tree = json.loads(output.read_text(encoding="utf-8"))
-        self.assertEqual(tree["levels"], ["domain", "subdomain", "type", "entity"])
+        self.assertEqual(tree["levels"], ["domain", "subdomain", "type", "subject", "entity"])
         entities = [e for d in tree["domains"] for s in d["children"] for t in s["children"] for e in t["entities"]]
         self.assertEqual(sorted(entities), sorted(self.index.nodes))
+
+
+class OntologySubjectTests(unittest.TestCase):
+    """Types with many entities are split into subjects; small ones are not."""
+
+    def sections(self, count=70):
+        nodes = {}
+        for number in range(count):
+            path = "docs/rulebook/faq.md" if number < 50 else "docs/rulebook/03-round-overview.md"
+            title = ("How does a long rest work?" if number % 3 == 0 else
+                     "Can I attack an adjacent enemy?" if number % 3 == 1 else "What happens at setup?")
+            nodes[f"section:{path}:{number}"] = node("section", path, category="doc", title=f"{title} {number}",
+                                                     text=f"## {title}\nAnswer {number}.")
+        nodes["file:docs/rulebook/faq.md"] = node("document", "docs/rulebook/faq.md", category="doc", title="FAQ")
+        return nodes
+
+    def names(self, ontology, node_id):
+        return tuple(ontology.items[item]["name"] for item in ontology.placement[node_id])
+
+    def test_a_large_type_is_split_by_the_file_its_entities_are_in(self):
+        ontology = Ontology(self.sections())
+        place = self.names(ontology, "section:docs/rulebook/faq.md:0")
+        self.assertEqual(place[-2:], ("section", "Faq"))
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/03-round-overview.md:60")[-1], "Round overview")
+        type_item = ontology.items[ontology.placement["section:docs/rulebook/faq.md:0"][2]]
+        self.assertEqual([ontology.items[c]["count"] for c in type_item["children"]], [50, 20])
+        self.assertEqual(type_item["count"], 70)
+
+    def test_small_types_have_no_subject_level(self):
+        ontology = Ontology(self.sections(), subject_min=100)
+        self.assertTrue(all(len(place) == 3 for place in ontology.placement.values()))
+        self.assertEqual({i["level"] for i in ontology.items.values()}, {"domain", "subdomain", "type"})
+
+    def test_subject_rules_name_subjects_by_concept(self):
+        rules = parse_rules("subject Resting: long rest|short rest\nsubject Combat: attack\n"
+                            "Design: ^docs/\n")
+        ontology = Ontology(self.sections(), rules=rules)
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:0")[-1], "Resting")
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:1")[-1], "Combat")
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:2")[-1], "Other")
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:0")[0], "Design")
+        # The match is on the name or the start of the text, ignoring case.
+        text_only = {"section:a:%d" % n: node("section", "docs/a.md", category="doc", title=f"Q{n}",
+                                              text="Is a SUMMON hit?" if n % 2 else "other") for n in range(70)}
+        found = Ontology(text_only, rules=parse_rules("subject Summons: summon"))
+        self.assertEqual(self.names(found, "section:a:1")[-1], "Summons")
+
+    def test_bad_subject_rules_are_reported(self):
+        for bad in ("subject : x", "subject Combat:", "subject Combat: (", "subject Combat @ : x",
+                    "subject Combat @ Design > : x"):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_rules(bad)
+
+    def test_subject_rules_can_be_limited_to_a_domain_or_sub_domain(self):
+        rules = parse_rules("Design > Rulebook: ^docs/rulebook/\n"
+                            "subject Resting @ Design > Rulebook: long rest\n"
+                            "subject Combat @ Elsewhere: attack\n"
+                            "subject Setup @ Design: setup\n")
+        ontology = Ontology(self.sections(), rules=rules)
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:0")[-1], "Resting")
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:1")[-1], "Other")  # wrong domain
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:2")[-1], "Setup")
+        self.assertEqual(parse_rules("subject A @ B > C: x")[0].subdomain, "C")
+
+    def test_subjects_nest_as_deep_as_the_rules_go(self):
+        rules = parse_rules("subject Faq > Resting: long rest\nsubject Faq > Resting > Long: work\\? (0|3)\\n\n"
+                            "subject Faq > Combat: attack\n")
+        nodes = self.sections()
+        ontology = Ontology(nodes, rules=rules)
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:3")[-3:], ("Faq", "Resting", "Long"))
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:6")[-3:], ("Faq", "Resting", "Other"))
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/faq.md:1")[-2:], ("Faq", "Combat"))
+        self.assertEqual(self.names(ontology, "section:docs/rulebook/03-round-overview.md:51")[-1], "Round overview")
+        faq = ontology.items[ontology.placement["section:docs/rulebook/faq.md:3"][3]]
+        self.assertEqual(faq["depth"], 3)
+        self.assertEqual({ontology.items[c]["depth"] for c in faq["children"]}, {4})
+        self.assertEqual(sum(ontology.items[c]["count"] for c in faq["children"]), faq["count"])
+        self.assertEqual(len(ontology.members(faq["id"])), 50)
+        leaf = ontology.placement["section:docs/rulebook/faq.md:3"][-1]
+        self.assertEqual(ontology.items[leaf]["depth"], 5)
+        # Rules for a subject nothing is in do nothing; entities are never lost.
+        again = Ontology(nodes, rules=parse_rules("subject Nope > Deeper: x"))
+        self.assertEqual(set(again.placement), set(nodes) - {"file:docs/rulebook/faq.md"} | {"file:docs/rulebook/faq.md"})
+
+    def test_explorer_navigates_nested_subjects(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        nodes = self.sections()
+        path = Path(temp.name) / "graph.json"
+        path.write_text(json.dumps({"nodes": {k: {"name": k, **v, "embedding": None} for k, v in nodes.items()},
+                                    "relations": {}, "triplets": []}), encoding="utf-8")
+        rules = Path(temp.name) / "rules"
+        rules.write_text("subject Faq > Resting: long rest\n", encoding="utf-8")
+        index = GraphIndex(path, None, rules)
+        type_id = next(i["id"] for i in index.ontology.items.values() if i["level"] == "type" and i["count"] == 70)
+        top = index.ontology_view("subject", type_id)
+        faq = next(n for n in top["nodes"] if n["title"] == "Faq")
+        self.assertTrue(faq["has_subjects"])
+        inner = index.ontology_view("subject", faq["id"])
+        self.assertEqual({n["title"] for n in inner["nodes"]}, {"Resting", "Other"})
+        self.assertEqual([c["level"] for c in inner["crumbs"]][-2:], ["type", "subject"])
+        resting = next(n for n in inner["nodes"] if n["title"] == "Resting")
+        self.assertFalse(resting["has_subjects"])
+        entities = index.ontology_view("entity", resting["id"])
+        self.assertEqual({n["group_title"] for n in entities["nodes"]}, {"Resting"})
+        self.assertEqual({n["outer_title"] for n in entities["nodes"]}, {"Faq"})
+        # Shown from a leaf's entities, the subject level shows the leaf and its siblings.
+        siblings = index.ontology_view("subject", resting["id"])
+        self.assertEqual({n["title"] for n in siblings["nodes"]}, {"Resting", "Other"})
+
+    def test_one_subject_is_no_split(self):
+        nodes = {f"section:a:{n}": node("section", "docs/a.md", category="doc", title=f"Q{n}") for n in range(70)}
+        ontology = Ontology(nodes)
+        self.assertTrue(all(len(place) == 3 for place in ontology.placement.values()))
+
+    def test_members_tree_and_brief_know_about_subjects(self):
+        nodes = self.sections()
+        ontology = Ontology(nodes, rules=parse_rules("subject Resting: long rest"))
+        subject_id = ontology.placement["section:docs/rulebook/faq.md:0"][3]
+        self.assertEqual(len(ontology.members(subject_id)), 24)
+        tree = ontology.tree(entities=True)
+        type_node = tree[0]["children"][0]["children"][0]
+        self.assertEqual([c["name"] for c in type_node["children"]], ["Resting", "Other"])
+        self.assertEqual(sum(len(c["entities"]) for c in type_node["children"]), 70)
+        text = brief(nodes)
+        self.assertIn("subject Name: regex", text)
+        self.assertIn("How does a long rest work?", text)
+        self.assertNotIn("subject Name", brief({k: v for k, v in list(nodes.items())[:10]}))
+
+    def test_explorer_opens_subjects_and_skips_them_for_small_types(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        nodes = self.sections()
+        nodes["section:docs/small.md:1"] = node("section", "docs/small.md", category="doc", title="Lonely")
+        path = Path(temp.name) / "graph.json"
+        path.write_text(json.dumps({"nodes": {k: {"name": k, **v, "embedding": None} for k, v in nodes.items()},
+                                    "relations": {}, "triplets": []}), encoding="utf-8")
+        index = GraphIndex(path, None, None)
+        top = index.ontology_view("type")
+        section = next(n for n in top["nodes"] if n["title"] == "section")
+        self.assertTrue(section["has_subjects"])
+        subjects = index.ontology_view("subject", section["id"])
+        self.assertEqual({n["title"] for n in subjects["nodes"]}, {"Faq", "Round overview"})
+        self.assertEqual([c["level"] for c in subjects["crumbs"]], ["domain", "subdomain", "type"])
+        faq = next(n for n in subjects["nodes"] if n["title"] == "Faq")
+        entities = index.ontology_view("entity", faq["id"])
+        self.assertEqual(len(entities["nodes"]), 50)
+        self.assertEqual({n["group_title"] for n in entities["nodes"]}, {"Faq"})
+        self.assertEqual({n["outer_title"] for n in entities["nodes"]}, {"section"})
+        # A node's placement lists its subject; the type says whether it has any.
+        self.assertEqual([i["level"] for i in index.node("section:docs/rulebook/faq.md:0")["ontology"]][-2:],
+                         ["type", "subject"])
+        # Zooming out from the entities of a type with no subjects shows the types, not an empty level.
+        lonely_type = next(i for i in index.ontology.items.values()
+                           if i["level"] == "type" and i["count"] == 1)
+        lonely = next(n for n in index.ontology_view("type", lonely_type["parent"])["nodes"]
+                      if n["id"] == lonely_type["id"])
+        self.assertFalse(lonely["has_subjects"])
+        self.assertEqual(index.ontology_view("subject", lonely_type["id"])["level"], "type")
+
 
 
 if __name__ == "__main__":

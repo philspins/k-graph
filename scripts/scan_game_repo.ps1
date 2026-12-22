@@ -6,13 +6,17 @@
 #   .\scripts\scan_game_repo.ps1 -Doctor         also run k-graph-mcp doctor
 #
 # Activates the repository's .venv if no virtual environment is active.
+# Output files (graph, ontology, unresolved terms) go in the output folder of this repository
+# (-OutputDir to change it); a name with a folder in it is used as given.
 # Steps: back up the old graph, rebuild, verify, list unlinked terms, build the
 # ontology, diff against the old graph, then explore.
 
 param(
     [string]$Repository = '..\My First Board Game',
+    [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'output'),
     [string]$Graph = 'game.json',
     [string]$OntologyJson = 'game-ontology.json',
+    [string]$UnresolvedFile = 'unresolved-terms.txt',
     [switch]$NoExplore,
     [switch]$Bench,
     [switch]$Doctor
@@ -22,6 +26,11 @@ $ErrorActionPreference = 'Stop'
 # A trailing backslash breaks quoted arguments in Windows PowerShell 5.1.
 $Repository = $Repository.TrimEnd('\')
 $Rules = Join-Path $Repository '.kgraph-ontology'
+New-Item -ItemType Directory -Force $OutputDir | Out-Null
+function In-Output($Name) { if ([System.IO.Path]::IsPathRooted($Name) -or $Name -match '[\\/]') { $Name } else { Join-Path $OutputDir $Name } }
+$Graph = In-Output $Graph
+$OntologyJson = In-Output $OntologyJson
+$UnresolvedFile = In-Output $UnresolvedFile
 $Previous = "$Graph.previous"
 
 # Activate the k-graph virtual environment (.venv at the repository root) unless one is active.
@@ -56,7 +65,7 @@ if ($HavePrevious) { Copy-Item $Graph $Previous -Force; Write-Host "Saved $Graph
 else { Write-Host 'No earlier graph; the diff will be skipped.' }
 
 Step 'Generate the graph (about 2-3 minutes)'
-Invoke-Tool k-graph @($Repository, '--output', $Graph)
+Invoke-Tool k-graph @($Repository, '--output', $Graph, '--unresolved-file', $UnresolvedFile)
 
 Step 'Verify the graph against the repository'
 # Exit 1 means the repository changed since the build; report it, keep going.
@@ -64,9 +73,10 @@ Invoke-Tool k-graph @($Repository, '--output', $Graph, '--verify') -Allow 0, 1
 
 Step 'Terms left unlinked because too many files define them'
 Invoke-Tool k-graph @($Repository, '--output', $Graph, '--unresolved')
+Write-Host "The full list of unlinked terms is in $UnresolvedFile"
 
 Step 'Ontology'
-$OntologyArgs = @($Graph, '--output', $OntologyJson)
+$OntologyArgs = @($Graph, '--output', $OntologyJson, '--suggest')
 if (Test-Path $Rules) { $OntologyArgs += @('--rules', $Rules); Write-Host "Using rules from $Rules" }
 else { Write-Host 'No .kgraph-ontology file; grouping by folder and type.' }
 Invoke-Tool k-graph-ontology $OntologyArgs

@@ -406,6 +406,25 @@ class GraphTests(unittest.TestCase):
             main([str(self.root), "--output", str(older), "--unresolved"])
         self.assertIn("no build receipt", errors.getvalue())
 
+    def test_unlinked_terms_can_be_saved_to_a_file(self):
+        for number in range(4):
+            self.write(f"src/Rules{number}.cs", f"class Rules{number} {{ void Apply() {{}} }}\n")
+            self.write(f"src/Other{number}.cs", f"class Other{number} {{ void Apply() {{}} }}\n")
+        output = self.root / "out" / "graph.json"
+        named = self.root / "out" / "terms.txt"
+        with redirect_stdout(io.StringIO()) as out:
+            main([str(self.root), "--output", str(output), "--max-target-files", "3", "--unresolved-file", str(named)])
+        self.assertIn("unlinked terms", out.getvalue())
+        lines = named.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines[0].startswith("#"))
+        self.assertIn("apply  # 8 symbol files", lines)
+        # With no path the file is unresolved-terms.txt in the current folder; --unresolved writes it too.
+        self.assertEqual(main.__globals__["UNRESOLVED_FILE"], "unresolved-terms.txt")
+        named.unlink()
+        with redirect_stdout(io.StringIO()):
+            main([str(self.root), "--output", str(output), "--unresolved", "--unresolved-file", str(named)])
+        self.assertIn("apply  # 8 symbol files", named.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

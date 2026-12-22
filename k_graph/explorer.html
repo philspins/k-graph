@@ -340,6 +340,7 @@ async function loadGraph() {
   if (!data && ontology && ontoScope) { ontoScope = null; ontoLevel = "domain"; return loadGraph(); }  // scope gone
   if (!data) return;
   const g = ensureGraph();
+  if (ontology) ontoLevel = data.level;  // the server shows the level above when there are no subjects
   graphNodes = new Map(data.nodes.map((n) => [n.id, n]));
   const weights = data.nodes.map((n) => n.degree).sort((a, b) => b - a);
   labelThreshold = ontology && ontoLevel !== "entity" ? 0 : weights[Math.min(24, weights.length - 1)] ?? Infinity;
@@ -377,13 +378,15 @@ function fitView(ms, token) {
 function zoomed({ k }) {
   if (view !== "ontology" || ontoLevel === "domain" || !fitZoom || k >= fitZoom * 0.5) return;
   fitZoom = null;
-  showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(ontoLevel) - 1], ontoScope);
+  // Inside a subject, up one level is the subject's siblings: its parent's sub-subjects.
+  if (ontoLevel === "subject" && ontoCrumbs.length > 1 && ontoCrumbs.at(-1).level === "subject") showLevel("subject", ontoCrumbs.at(-2).id);
+  else showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(ontoLevel) - 1], ontoScope);
 }
 
 // ---------- Ontology view: domains › sub-domains › types › entities ----------
 // Ontology groups have titles above their outlines: leave room for them.
 const fitPadding = () => view === "ontology" ? 90 : 40;
-const LEVEL_NAMES = { domain: "Domains", subdomain: "Sub-domains", type: "Types", entity: "Entities" };
+const LEVEL_NAMES = { domain: "Domains", subdomain: "Sub-domains", type: "Types", subject: "Subjects", entity: "Entities" };
 const LEVEL_ORDER = Object.keys(LEVEL_NAMES);
 // The ontology view is the default; a viewer who picked the graph view keeps it.
 let view = "ontology", ontoLevel = "domain", ontoScope = null, ontoCrumbs = [], anchors = new Map();
@@ -400,7 +403,14 @@ function showLevel(level, scope) {
   clearSelection(); loadGraph();
 }
 // Open an item: show the level below it, scoped to it.
-function drill(n) { showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(n.label) + 1], n.id); }
+function drill(n) { showLevel(levelBelow(n), n.id); }
+// The level below an item. A type that was not split into subjects goes straight to its entities.
+function levelBelow(item) {
+  const level = item.label ?? item.level;
+  if (level === "subject") return item.has_subjects ? "subject" : "entity";  // subjects nest
+  const next = LEVEL_ORDER[LEVEL_ORDER.indexOf(level) + 1];
+  return next === "subject" && item.has_subjects === false ? "entity" : next;
+}
 
 function renderLevels() {
   const levels = LEVEL_ORDER.map((level, i) => [
@@ -409,7 +419,7 @@ function renderLevels() {
       onclick: () => showLevel(level, ontoScope) }, LEVEL_NAMES[level])]);
   const scope = [el("button", { class: "link", onclick: () => showLevel("domain", null) }, "Everything"),
     ...ontoCrumbs.map((c) => [" › ", el("button", { class: "link", title: `Show what ${c.name} holds`,
-      onclick: () => showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(c.level) + 1], c.id) }, c.name)])];
+      onclick: () => showLevel(levelBelow(c), c.id) }, c.name)])];
   $("#levels").replaceChildren(el("div", { class: "lvls" }, levels.flat()), el("div", { class: "scope muted" }, scope.flat()));
 }
 
@@ -611,12 +621,12 @@ async function addToGraph(id, near) {
   const contains = view !== "ontology" && $("#contains").checked;
   const keep = (e) => graphNodes.has(e.node.id) && (contains || e.label !== "contains");
   // In the ontology view a node joins its type's group; one with no group yet starts beside `near`.
-  const [, sub, type] = view === "ontology" ? node.ontology ?? [] : [];
-  const group = type?.id, anchor = anchors.get(group);
+  const [, sub, type, subject] = view === "ontology" ? node.ontology ?? [] : [];
+  const home = subject ?? type, group = home?.id, anchor = anchors.get(group);
   const angle = Math.random() * 2 * Math.PI;
   const x = (anchor?.x ?? near?.x ?? 0) + 40 * Math.cos(angle), y = (anchor?.y ?? near?.y ?? 0) + 40 * Math.sin(angle);
   const n = { id, label: node.label, category: node.category, title: node.title, path: node.path, type: node.type,
-    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group, group_title: type?.name, outer: sub?.id, outer_title: sub?.name, x, y,
+    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group, group_title: home?.name, outer: (subject ? type : sub)?.id, outer_title: (subject ? type : sub)?.name, x, y,
     ...(anchor ? {} : { fx: x, fy: y }) };
   const links = [
     ...node.outgoing.filter(keep).map((e) => ({ source: id, target: e.node.id, label: e.label, match: e.evidence.match })),
@@ -694,9 +704,9 @@ async function showSide(id) {
 function placement(node) {
   if (!node.ontology?.length) return null;
   const parts = node.ontology.map((item) => view === "ontology"
-    ? el("button", { class: "link", title: `Show ${item.name}`, onclick: () => showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(item.level) + 1], item.id) }, item.name)
+    ? el("button", { class: "link", title: `Show ${item.name}`, onclick: () => showLevel(levelBelow(item), item.id) }, item.name)
     : item.name);
-  return el("div", { class: "placement", title: "Domain › sub-domain › type" }, parts.flatMap((p, i) => i ? [" › ", p] : [p]));
+  return el("div", { class: "placement", title: "Domain › sub-domain › type › subject" }, parts.flatMap((p, i) => i ? [" › ", p] : [p]));
 }
 
 function connection(e) {

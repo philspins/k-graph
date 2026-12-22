@@ -224,3 +224,10 @@ __marimo__/
 
 # Misc
 game.json
+game-ontology.json
+game.json.previous
+output/
+
+# k-graph: generated graphs are large, so they are never committed. Notes (.k-graph/memory.jsonl) may be.
+.k-graph/knowledge-graph.json*
+.k-graph/usage.jsonl

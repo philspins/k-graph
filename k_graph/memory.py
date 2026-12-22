@@ -424,7 +424,7 @@ class MemoryBank:
         ontology = index.ontology
         if scope:
             item = ontology.items.get(scope) or next(
-                (i for i in ontology.items.values() if i["level"] != "type" and i["name"].lower() == scope.lower()), None)
+                (i for i in ontology.items.values() if i["level"] in ("domain", "subdomain") and i["name"].lower() == scope.lower()), None)
             if item is None:
                 raise MemoryBankError(f"No domain or sub-domain {scope!r}. Call ontology with no scope to list them.")
         else:
@@ -436,7 +436,7 @@ class MemoryBank:
             chain = " › ".join(i["name"] for i in ontology.lineage(item["id"]))
             lines = [f"{chain} [{item['level']}] · {item['count']:,} nodes" + (f" · {item['path']}" if item["path"] else "")]
             children = item["children"]
-        if item is not None and item["level"] == "type":
+        if item is not None and not item["children"]:  # a type with no subjects, or a subject
             members = sorted(ontology.members(item["id"]), key=lambda node_id: (-index.weights[node_id], node_id))
             lines.append(f"Most-referenced {item['name']} nodes:")
             lines += [f"- {self.describe(node_id)}" for node_id in members[:limit]]
@@ -446,7 +446,7 @@ class MemoryBank:
         for child_id in children:
             child = ontology.items[child_id]
             kinds = ", ".join(f"{ontology.items[t]['count']:,} {ontology.items[t]['name']}"
-                              for t in child["children"][:4]) if child["level"] != "type" else ""
+                              for t in child["children"][:4]) if child["level"] in ("domain", "subdomain") else ""
             lines.append(f"- {child['name']} ({child['count']:,}{': ' + kinds if kinds else ''}) · id: {child_id}")
         return "\n".join(lines)
 

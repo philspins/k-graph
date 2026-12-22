@@ -26,6 +26,7 @@ k-graph /path/to/My-First-Board-Game --output knowledge-graph.json --verify
 | `--max-target-files N` | Don't link a term defined in more than `N` files of one kind (default 5). Skipped terms are printed. |
 | `--include-weak` | Also link lone prose words, such as "first" to a `First()` method. Noisy. |
 | `--verify` | Instead of generating, re-check an existing `--output` graph against the repository, including files added, removed or edited since the build (from its [receipt](#build-receipt)). Exits 1 and lists every stale or unverifiable entry. |
+| `--unresolved-file [PATH]` | Also write every term that was not linked to PATH (default `unresolved-terms.txt`), one per line as `term  # 12 data_key files`, most widely defined first: a start for a list of terms to ignore. With `--unresolved` it writes the list from the existing graph. |
 | `--unresolved` | Instead of generating, list the terms an existing `--output` graph did not link because more than `--max-target-files` files define them. |
 
 The output is a LlamaIndex `SimplePropertyGraphStore` JSON file:
@@ -89,6 +90,9 @@ A step-by-step walkthrough; the table under [Run locally](#run-locally) lists ev
    `docs/k-graph/knowledge-graph.json`, `knowledge-graph.json` or
    `.k-graph/knowledge-graph.json` in the repository, so writing it to one of those means
    `k-graph-mcp` needs no `--graph` option. The output file itself is never scanned.
+   A graph can reach tens of megabytes, so for a large repository write it to
+   `.k-graph/knowledge-graph.json` and add `.k-graph/knowledge-graph.json*` to `.gitignore` (keep
+   `.k-graph/memory.jsonl` tracked if you share notes), so no large file is ever committed.
 
    When it finishes it prints the node and edge counts and, if any, the terms it did not
    link because they are defined in more than `--max-target-files` files (default 5).
@@ -186,7 +190,7 @@ can be bookmarked.
 
 ## Ontology
 
-`k-graph-ontology` groups a graph's nodes into a four-level tree, the way the explorer's
+`k-graph-ontology` groups a graph's nodes into a tree of domains, sub-domains, types and entities, with an optional level of subjects, the way the explorer's
 Ontology view and the memory bank's `ontology` tool show them:
 
 ```sh
@@ -222,7 +226,59 @@ read the file from the repository, and the memory bank regroups as soon as it ch
 | Domain | The rules file's domain for the file, else what the file is for, from its category and path: **Documentation**, **Source code**, **Tests** (files in test folders or named like tests), **Data**, **Assets**, **Configuration** (`ProjectSettings/`, `Packages/`, dotfiles, `pyproject.toml`, `*.toml`, ...), **Build, CI and tooling** (`.github/workflows/`, `tools/`, `scripts/`, `Dockerfile`, ...) and **Third-party** (`vendor/`, `node_modules/`, `Plugins/`, `TextMesh Pro/`, ...). |
 | Sub-domain | The rules file's sub-domain for the file, else the domain's remaining files split by folder into about `--subdomains N` (default 8) groups of similar size: the largest folder is split into its subfolders until there are enough groups (a folder holding most of the domain is split even then), at most two folder levels down. A folder with one subfolder and nothing else is skipped over; small leftovers are folded into `other`. Each file weighs the square root of its node count, so a folder of images or a few large data files do not dominate. |
 | Type | What a node is: `class`, `method`, `function`, `interface`, `struct`, `enum`, `enum member`, `record`, `test` and `test class` (symbols in test folders or files), `code file`, `data file`, `test file`, `workflow`, `data key`, `document`, `section`, `image`, `PDF`, `audio`, `font`, `3D model`. |
+| Subject | Only for a type with more than `--subject-min N` (default 60) entities in one sub-domain, so a small repository's tree stays shallow. The entities are grouped by the rules file's `subject` lines, else by the file they are in (a file's name, without its number and extension), with groups of under three folded into `Other`. A type that would make a single subject is left whole. |
 | Entity | The graph's nodes. |
+
+### Subjects
+
+Some types are too big to read as one list, for example 197 FAQ questions in one file. Name
+subjects by concept with `subject` lines in the same rules file. The regular expression is
+searched for, ignoring case, in an entity's name and the first 400 characters of its text, and
+the first matching line wins. Entities no line matches go to `Other`. `@ Domain > Sub-domain`
+limits a line to that part of the tree, so a rulebook rule does not regroup tests or data:
+
+```text
+subject Resting @ Game design > Rulebook: long rest|short rest|exhaust
+subject Conditions @ Game design: poison|wound|curse|stun|immobili
+subject Summons and allies @ Game design: summon|ally|companion
+```
+
+Subjects nest to any depth: `subject Play overview > Ability cards: ability card` splits the
+subject "Play overview" (named by another `subject` line, or by its file) into groups, and
+`subject Play overview > Ability cards > Monster: monster` splits that again. A nested line always
+applies, however few entities it divides. Entities no line of a level matches go to `Other` there.
+
+`k-graph-ontology <graph> --brief` ends with each large type and a sample of its entities' names,
+which is what a person or agent needs to write these lines.
+
+### Having a model draft the rules
+
+Writing concept names for a big repository by hand is slow, so `--suggest` asks a model to
+draft the rules file. This is the only part of k-graph that can use a model, it is off unless you
+ask for it, and the output is a plain file you review and commit, so the tree stays the same for the
+same graph and rules.
+
+```sh
+k-graph-ontology graph.json --suggest --prompt-only > prompt.txt   # see exactly what would be sent
+export ANTHROPIC_API_KEY=...                                        # PowerShell: $env:ANTHROPIC_API_KEY = "..."; or see below
+k-graph-ontology graph.json --suggest                               # asks first, then calls the API
+k-graph-ontology graph.json --suggest --rules-from answer.md        # check an answer from any model or agent
+k-graph-ontology graph.json --rules .kgraph-ontology.suggested      # look at the result before adopting it
+```
+
+- **What is sent:** folder names with counts and common types, and entity names (class and
+  document titles) sampled from the large groups. Never source code or the text of sections. The
+  command shows the size (characters divided by four) and asks first; `--yes` skips the question.
+  Names can still reveal what a project is about, so use `--prompt-only` if that matters.
+- **Checked before it is written:** every line must parse, every rule must match something, and a
+  group that leaves most of its entities in `Other` is reported. A bad answer is sent back once with
+  the problems listed; if the second one is also bad nothing is written.
+- **Where it goes:** `.kgraph-ontology.suggested` next to the graph (`--suggest-output` to choose),
+  never over your existing `.kgraph-ontology`.
+- **API key:** the `ANTHROPIC_API_KEY` environment variable, else a line `ANTHROPIC_API_KEY=...` in a
+  `.env` file in the current folder or next to the graph (the environment wins). Nothing else in
+  the file is read. Keep `.env` out of version control.
+- **Model:** `--model ID`; the default is `claude-sonnet-5-5`. The call uses only the standard library.
 
 The tree is computed from the graph and the rules, deterministically and without a model: the
 same graph and rules always give the same tree. Symbol types need a graph built by this version, which records each

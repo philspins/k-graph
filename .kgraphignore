@@ -1,3 +1,7 @@
 # Paths k-graph skips, in .gitignore syntax (see README.md).
 # Vendored, minified third-party code.
 /k_graph/static/
+# Generated graphs and scan output (scripts/scan_game_repo.ps1 writes here).
+/output/
+# The memory bank keeps its graph and notes here.
+/.k-graph/

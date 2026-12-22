@@ -92,8 +92,14 @@ class GraphIndex:
     def placement(self, node_id):
         """The domain, sub-domain and type a node belongs to."""
         place = self.ontology.placement.get(node_id)
-        return [{key: self.ontology.items[item][key] for key in ("id", "level", "name", "path")}
-                for item in place] if place else []
+        return [self._item(item) for item in place] if place else []
+
+    def _item(self, item_id, keys=("id", "level", "name", "path")):
+        """An ontology item's facts for the explorer. A type says whether it was split into subjects,
+        so the explorer opens its entities directly when it was not."""
+        item = self.ontology.items[item_id]
+        return {**{key: item[key] for key in keys},
+                **({"has_subjects": bool(item["children"])} if item["level"] in ("type", "subject") else {})}
 
     def ontology_view(self, level="domain", scope=None, limit=300, categories=CATEGORIES):
         """One level of the ontology under scope (an item ID; None for everything): its items, or
@@ -106,19 +112,30 @@ class GraphIndex:
         depth = LEVELS.index(level)
         if scope is not None and scope not in ontology.items:
             raise KeyError(scope)
-        # A scope at or below the level shown is widened to its ancestor one level up.
         lineage = ontology.lineage(scope) if scope else []
-        lineage = lineage[:depth]
+        if level == "subject" and lineage and lineage[-1]["level"] == "subject":
+            # Subjects nest. A subject with sub-subjects shows them; one without, shown from its
+            # entities, shows its siblings.
+            if not lineage[-1]["children"]:
+                lineage = lineage[:-1]
+            depth = len(lineage)
+        # A scope at or below the level shown is widened to its ancestor one level up.
+        if level != "entity":  # entities of any item, however deep, are shown whole
+            lineage = lineage[:depth]
         scope = lineage[-1]["id"] if lineage else None
         members = [node_id for node_id in ontology.members(scope) if self.categories[node_id] in categories]
-        crumbs = [{key: item[key] for key in ("id", "level", "name")} for item in lineage]
+        if level == "subject" and not any(len(ontology.placement[node_id]) > 3 for node_id in members):
+            # Nothing here was split into subjects (zooming out from the entities of a small type).
+            return self.ontology_view("type", scope, limit, categories)
+        crumbs = [self._item(item["id"], ("id", "level", "name")) for item in lineage]
         if level == "entity":
             chosen = sorted(members, key=lambda node_id: (-self.weights[node_id], node_id))[:limit]
             selected = set(chosen)
             nodes = []
             for node_id in chosen:
-                _, sub_id, type_id = ontology.placement[node_id]
-                nodes.append({**self.summary(node_id), **self._groups(type_id, sub_id)})
+                _, sub_id, type_id, *subjects = ontology.placement[node_id]
+                home = subjects[-1] if subjects else type_id
+                nodes.append({**self.summary(node_id), **self._groups(home, ontology.items[home]["parent"])})
             links = [
                 {"source": edge["source_id"], "target": edge["target_id"], "label": edge["label"],
                  "match": edge["properties"].get("match")}
@@ -127,7 +144,8 @@ class GraphIndex:
             ]
             return {"level": level, "scope": scope, "crumbs": crumbs, "nodes": nodes, "links": links,
                     "total": len(members)}
-        item_of = {node_id: ontology.placement[node_id][depth] for node_id in members}
+        item_of = {node_id: ontology.placement[node_id][depth] for node_id in members
+                   if len(ontology.placement[node_id]) > depth}
         counts, cats, types = Counter(item_of.values()), defaultdict(Counter), defaultdict(Counter)
         for node_id, item in item_of.items():
             cats[item][self.categories[node_id]] += 1
@@ -140,7 +158,8 @@ class GraphIndex:
             nodes.append({"id": item_id, "label": level, "title": item["name"], "path": item["path"],
                           "count": count, "degree": count, "category": cats[item_id].most_common(1)[0][0],
                           **self._groups(parent, ontology.items[parent]["parent"] if parent else None),
-                          "types": types[item_id].most_common(4), "aggregate": True})
+                          "types": types[item_id].most_common(4), "aggregate": True,
+                          **({"has_subjects": bool(item["children"])} if level in ("type", "subject") else {})})
         weights = Counter()
         for edge in self.edges:
             source, target = item_of.get(edge["source_id"]), item_of.get(edge["target_id"])
