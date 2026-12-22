@@ -43,9 +43,12 @@ a path and line), grouped into domains, sub-domains and types, plus notes that a
   "changed" is about code that was edited after the note was saved: read the code, and if the note
   still holds, call reaffirm; if not, forget it and remember the corrected version.
 - If the graph is older than recent changes, call rebuild.
-- Domains and sub-domains are named by concept in the repository's .kgraph-ontology file (lines
-  like "Rules engine > Combat: ^src/combat/"). When asked to improve the grouping, or when the
-  domains are only folder or file-kind names, edit that file; the memory bank regroups at once."""
+- Domains, sub-domains and subjects are named by concept in the repository's
+  .k-graph/.kgraph-ontology file (lines like "Rules engine > Combat: ^src/combat/" and
+  "subject Resting: long rest|short rest").
+  When asked to improve the grouping, or when the groups are only folder or file-kind names, edit
+  that file; the memory bank regroups at once. Name a group after what it is about, never after a
+  kind of file or code (no "Classes", "Sections" or "Data files")."""
 
 STRING = {"type": "string"}
 TOOLS = [
@@ -74,9 +77,9 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["path"], "properties": {
          "path": {**STRING, "description": "A repository path (file or folder), path:line, node ID or name"}}}},
     {"name": "ontology", "readOnly": True,
-     "description": "Browse the tree that groups the graph: domains › sub-domains › types › entities. With no "
-                    "scope, lists domains; with a domain or sub-domain ID (or name), its children; with a type "
-                    "ID, its most-referenced nodes.",
+     "description": "Browse the tree of concepts that groups the graph: domains › sub-domains › subjects › "
+                    "entities. With no scope, lists domains; with a domain or sub-domain ID (or name), or a "
+                    "subject ID, what it holds: its sub-groups, or its most-referenced nodes when it has none.",
      "inputSchema": {"type": "object", "properties": {
          "scope": {**STRING, "description": "An item ID or name from a previous ontology call"}}}},
     {"name": "recall", "readOnly": True,

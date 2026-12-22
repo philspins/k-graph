@@ -228,6 +228,8 @@ game-ontology.json
 game.json.previous
 output/
 
-# k-graph: generated graphs are large, so they are never committed. Notes (.k-graph/memory.jsonl) may be.
+# k-graph: generated graphs are large, so they are never committed. Notes (.k-graph/memory.jsonl)
+# and ontology rules (.k-graph/.kgraph-ontology) may be.
 .k-graph/knowledge-graph.json*
 .k-graph/usage.jsonl
+.k-graph/output/

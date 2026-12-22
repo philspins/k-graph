@@ -1,11 +1,11 @@
-"""Group a knowledge graph's nodes into a tree: domains, sub-domains, types and entities.
+"""Group a knowledge graph's nodes into a tree of concepts: domains, sub-domains, subjects and entities.
 
 No model is involved, so the same graph always gives the same tree:
 
-- Domains and sub-domains can be named by concept in a rules file (`.kgraph-ontology` at the
-  repository root): each line maps a path pattern to a domain and, optionally, a sub-domain,
-  such as `Rules engine > Combat: ^Assets/Gh/Core/Combat/`. The first rule that matches a file
-  places it. Rules are written by a person or an AI agent (`--brief` prints what one needs);
+- Domains and sub-domains can be named by concept in a rules file (`.kgraph-ontology` in the
+  repository's `.k-graph` folder): each line maps a path pattern to a domain and, optionally, a
+  sub-domain, such as `Rules engine > Combat: ^Assets/Gh/Core/Combat/`. The first rule that
+  matches a file places it. Rules are written by a person or an AI agent (`--brief` prints what one needs);
   k-graph only applies them, so the tree stays the same for the same graph and rules.
 - A file no rule matches goes to the domain for what it is: documentation, source code, tests,
   data, assets, configuration, build/CI/tooling, or third-party code. That comes from the
@@ -18,15 +18,25 @@ No model is involved, so the same graph always gives the same tree:
   subdirectory and no files of its own (that one is skipped over).
   A file weighs the square root of its node count, so a folder of images or a few large data
   files do not dominate.
-- A type is what a node is: a class, method, test, document section, data key, image, ...
-- A subject is an optional level between a type and its entities, for a type with too many of
-  them (more than `--subject-min`, default 60, in one sub-domain). A rules file names subjects by
-  concept with lines such as `subject Combat: attack|damage|wound`, a regex searched for in an
-  entity's name and the start of its text (the first matching line wins; `subject Name @ Domain >
-  Sub-domain: regex` limits a line to one domain or sub-domain). Without a matching
-  rule the entities are grouped by the file they are in. A type with few entities has no subject
-  level, so the tree is only as deep as it needs to be.
-- Entities are the graph's nodes.
+- A subject is an optional level between a sub-domain and its entities, for a sub-domain with too
+  many of them (more than `--subject-min`, default 60). A rules file names subjects by concept
+  with lines such as `subject Combat: attack|damage|wound`, a regex searched for in an entity's
+  name and the start of its text (the first matching line wins; `subject Name @ Domain >
+  Sub-domain: regex` limits a line to one domain or sub-domain), and `subject Combat > Damage:
+  regex` splits a subject again, to any depth. Without a matching rule the entities are grouped by
+  the file they are in. An asset (an image, a PDF) that a document of the same sub-domain links to
+  is placed as that document's linking section is, so a diagram sits with the text that shows it.
+  A sub-domain with few entities has no subject level unless a line written for it (`@ Domain >
+  Sub-domain`) divides it, so the tree is only as deep as it needs to be.
+- Entities are the graph's nodes. A data record (an element of an array in a data file: one card
+  of a deck) is one entity, and the keys inside it are its values, not entities of their own. A
+  subject rule is also searched for in a record's values, written `key=value`, so records can be
+  grouped by what they hold (`subject Ranged attacks: type=range\b`), and `subject * > Name:
+  regex` divides every subject of a level the same way (each class's cards by kind of action).
+
+Every level is a concept: what a group's contents are about. What a node *is* (a class, method,
+test, document section, data key, image: `node_type`) is not a level of the tree. It is a fact
+about each entity, kept for filtering and for describing what a group holds (`Ontology.kinds`).
 """
 
 import argparse
@@ -37,13 +47,17 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
-LEVELS = ("domain", "subdomain", "type", "subject", "entity")
+LEVELS = ("domain", "subdomain", "subject", "entity")
 SUBDOMAINS = 8
-SUBJECT_MIN = 60  # entities of one type in one sub-domain before they are split into subjects
+SUBJECT_MIN = 60  # entities in one sub-domain before they are split into subjects
+GROUP_MAX = 10  # sections in a group before it is split by the headings they are under
 SUBJECT_TEXT = 400  # characters of an entity's text that a subject rule is searched for in
 SUBJECT_PREFIX = "subject "
 OTHER_SUBJECT = "Other"
+ANY_SUBJECT = "*"  # in `subject * > Name`, every subject of that level
 RULES_FILE = ".kgraph-ontology"
+RULES_PATH = f".k-graph/{RULES_FILE}"  # where a repository keeps its rules
+RULES_CANDIDATES = (RULES_PATH, RULES_FILE)  # the repository root is the older place, still read
 SUGGESTED_FILE = ".kgraph-ontology.suggested"
 ASSET_TYPES = {
     **dict.fromkeys((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".tga", ".tif", ".tiff", ".psd"),
@@ -112,7 +126,8 @@ def file_domain(path, category):
 
 
 def node_type(node):
-    """The ontology type of a node in a k-graph graph (a dict from the graph JSON)."""
+    """What a node in a k-graph graph (a dict from the graph JSON) is: a class, method, test, section,
+    data key, image, ... A fact about the node, used to filter and describe; not a level of the tree."""
     label, props = node["label"], node["properties"]
     path = props["path"]
     if label == "asset":
@@ -121,6 +136,10 @@ def node_type(node):
         return label
     if label == "data_key":
         return "data key"
+    if label == "data_record":
+        return "data record"
+    if label == "concept":
+        return "concept"
     test = is_test_path(path)
     if label == "file":
         if path.startswith(".github/workflows/"):
@@ -230,7 +249,8 @@ def common_prefix(files):
     return tuple(prefix)
 
 
-LABEL_CATEGORIES = {"section": "doc", "document": "doc", "symbol": "code", "data_key": "data", "asset": "asset"}
+LABEL_CATEGORIES = {"section": "doc", "document": "doc", "symbol": "code", "data_key": "data",
+                    "data_record": "data", "concept": "data", "asset": "asset"}
 DATA_SUFFIXES = (".json", ".yaml", ".yml", ".csv", ".toml")
 
 
@@ -276,17 +296,25 @@ class SubjectRule:
     `pattern` (ignoring case) belong to the subject `name`. `subject Name @ Domain > Sub-domain:
     regex` applies only to that domain (and sub-domain, if given), so a rule about the rulebook
     does not rename subjects of tests or data. `subject Play overview > Ability cards: regex`
-    splits the subject "Play overview" (named by a rule, or from its file) further, to any depth."""
+    splits the subject "Play overview" (named by a rule, or from its file) further, to any depth,
+    and `subject * > Ability cards: regex` splits every subject of that level."""
 
     def __init__(self, path, pattern, domain=None, subdomain=None, line=0):
         # `path` is the subject's name, or a tuple of names from a top-level subject down.
         self.path = (path,) if isinstance(path, str) else tuple(path)
         self.name = self.path[-1]
         self.domain, self.subdomain, self.line = domain, subdomain, line
-        self.pattern = re.compile(pattern, re.IGNORECASE)
+        # `^` and `$` are the ends of a line: of the name, so `^(Long rest|Short rest)$` names entities.
+        self.pattern = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
 
     def applies(self, domain, subdomain):
         return (self.domain in (None, domain)) and (self.subdomain in (None, subdomain))
+
+    def divides(self, prefix):
+        """True if this rule names a subject directly under the subjects named in `prefix`
+        (outermost first); `*` in the rule stands for any one of them."""
+        parents = self.path[:-1]
+        return len(parents) == len(prefix) and all(parent in (ANY_SUBJECT, name) for parent, name in zip(parents, prefix))
 
     def __repr__(self):
         return f"SubjectRule({self.name!r}: {self.pattern.pattern!r})"
@@ -308,7 +336,7 @@ def parse_rules(text, source=RULES_FILE):
             path = [part.strip() for part in names.split(">")]
             domain, _, subdomain = (part.strip() for part in scope.partition(">"))
             pattern = pattern.strip()
-            if (not colon or not all(path) or not pattern or (at and not domain)
+            if (not colon or not all(path) or path[-1] == ANY_SUBJECT or not pattern or (at and not domain)
                     or (">" in scope and not subdomain)):
                 raise ValueError(f"{source}:{number}: expected 'subject Name: regex', 'subject Name > Sub-name: "
                                  "regex' or 'subject Name @ Domain > Sub-domain: regex'")
@@ -334,10 +362,25 @@ def load_rules(path):
     return parse_rules(path.read_text(encoding="utf-8"), path.name)
 
 
-def matching_subject_rule(node, rules):
-    """The first subject rule that matches a node's name or the start of its text, or None."""
+def find_rules(repository):
+    """A repository's rules file: the one in its .k-graph folder, else one at its root (the older
+    place). None if it has neither."""
+    paths = (Path(repository) / name for name in RULES_CANDIDATES)
+    return next((path for path in paths if path.is_file()), None)
+
+
+def entity_name(node):
+    """What an entity is called: its name or title, or for a file its file name."""
     props = node["properties"]
-    haystack = f"{props.get('name') or props.get('title') or ''}\n{(props.get('text') or '')[:SUBJECT_TEXT]}"
+    return props.get("name") or props.get("title") or props["path"].rsplit("/", 1)[-1]
+
+
+def matching_subject_rule(node, rules):
+    """The first subject rule that matches a node's name, the start of its text or (a data
+    record) its values, or None."""
+    props = node["properties"]
+    haystack = (f"{entity_name(node)}\n{(props.get('text') or '')[:SUBJECT_TEXT]}\n{props.get('facts') or ''}"
+                f"\n{props.get('members') or ''}")
     return next((rule for rule in rules if rule.pattern.search(haystack)), None)
 
 
@@ -363,19 +406,63 @@ def _named_key(name):
 
 class Ontology:
     """The tree for a graph's nodes. `items` maps an item ID to its level, name, parent and count;
-    `placement` maps a node ID to its (domain, sub-domain, type) item IDs, and a subject after
-    them for a node of a type that was split into subjects."""
+    `placement` maps a node ID to its (domain, sub-domain) item IDs, followed by its subjects,
+    outermost first, when its sub-domain was split into subjects. `kinds` maps a sub-domain's ID
+    to how many nodes of each type it holds, to describe it. `edges` (the graph's relations) let
+    an asset take the subject of the document that links to it; without them it is placed by its
+    own file. `parts` maps a node that is one of a data record's values (a key inside it) to the
+    record: such a node is not an entity of the tree and has no placement of its own (`place`
+    gives the record's)."""
 
-    def __init__(self, nodes, subdomains=SUBDOMAINS, rules=(), subject_min=SUBJECT_MIN):
+    def __init__(self, nodes, subdomains=SUBDOMAINS, rules=(), subject_min=SUBJECT_MIN, edges=()):
         subject_rules = [rule for rule in rules if isinstance(rule, SubjectRule)]
         rules = [rule for rule in rules if isinstance(rule, Rule)]
         self.items = {}
         self.placement = {}
         self.roots = []
         self.rule_hits = Counter()  # rule -> files (or entities, for a subject rule) it placed
+        self.kinds = {}
+        self.ruled = set()  # items whose subjects were named by rules, not taken from file names
+        self._shown_by = defaultdict(list)  # asset -> the nodes that link to it
+        self._heading = {}  # section -> the section it is under (its chapter)
+        self._holders = defaultdict(list)  # concept (a value data shares) -> the files and records that hold it
+        for edge in edges:
+            if edge["label"] == "has_value":
+                self._holders[edge["target_id"]].append(edge["source_id"])
+            if (edge["label"] == "contains" and nodes.get(edge["source_id"], {}).get("label") == "section"
+                    and nodes.get(edge["target_id"], {}).get("label") == "section"):
+                self._heading[edge["target_id"]] = edge["source_id"]
+            target = nodes.get(edge["target_id"])
+            if target and target["label"] == "asset" and edge["label"] not in ("contains", "implements") and edge["source_id"] in nodes:
+                self._shown_by[edge["target_id"]].append(edge["source_id"])
+        self.parts = {node_id: node["properties"]["record"] for node_id, node in nodes.items()
+                      if node["properties"].get("record") in nodes}
+        # Files that are not knowledge themselves are not entities of the tree: an image or other
+        # asset belongs to what shows it, and a code file to the type it implements. `place` gives
+        # where that is; an asset nothing links to has no place.
+        self.attached = {node_id for node_id, node in nodes.items() if node["label"] == "asset"}
+        for asset, sources in self._shown_by.items():
+            # The file that links to it most decides; the first of its nodes that does is the host.
+            files = Counter(nodes[source]["properties"]["path"] for source in sources)
+            most = min(files, key=lambda path: (-files[path], path))
+            self.parts[asset] = min(source for source in sources if nodes[source]["properties"]["path"] == most)
+        for edge in edges:
+            source, target = nodes.get(edge["source_id"]), nodes.get(edge["target_id"])
+            if (edge["label"] in ("contains", "implements") and source and target and target["label"] == "symbol"
+                    and source["label"] == "file" and source["properties"].get("category") == "code"):
+                self.attached.add(edge["source_id"])
+                if edge["label"] == "implements" or edge["source_id"] not in self.parts:
+                    self.parts.setdefault(edge["source_id"], edge["target_id"])
+        # A group made from a file is named by the file's title where its name says nothing: a data
+        # file that names itself, or a file named only by a number.
+        self._titles = {node["properties"]["path"]: node["properties"]["title"] for node in nodes.values()
+                        if node["properties"].get("title") and (node["label"] == "file" or (
+                            node["label"] == "document"
+                            and not re.search(r"[^\W\d_]", PurePosixPath(node["properties"]["path"]).stem)))}
         by_file = defaultdict(list)
         for node_id, node in nodes.items():
-            by_file[tuple(node["properties"]["path"].split("/"))].append(node_id)
+            if node_id not in self.parts and node_id not in self.attached:
+                by_file[tuple(node["properties"]["path"].split("/"))].append(node_id)
         # domain -> sub-domain named by a rule (None: split by folder) -> files
         placed = defaultdict(lambda: defaultdict(list))
         for file, members in by_file.items():
@@ -410,41 +497,64 @@ class Ontology:
             for title, key, path, files in subs:
                 # Sub-domain IDs include the domain: each domain can have its own "docs" or "other".
                 sub_id = self._add("subdomain", f"subdomain:{name}|{key}", title, path, domain_id)
-                types = defaultdict(list)
-                for file in files:
-                    for node_id in by_file[file]:
-                        types[node_type(nodes[node_id])].append(node_id)
-                for type_name, members in sorted(types.items(), key=lambda item: (-len(item[1]), item[0])):
-                    type_id = self._add("type", f"type:{name}|{key}|{type_name}", type_name, path, sub_id)
-                    for node_id in members:
-                        self.placement[node_id] = (domain_id, sub_id, type_id)
-                    self.items[type_id]["count"] = len(members)
-                    if len(members) > subject_min:
-                        self._add_subjects(nodes, f"{name}|{key}|{type_name}", type_id, members,
-                                           [rule for rule in subject_rules if rule.applies(name, title)])
-                    self.items[sub_id]["count"] += len(members)
-                    self.items[domain_id]["count"] += len(members)
+                members = [node_id for file in files for node_id in by_file[file]]
+                for node_id in members:
+                    self.placement[node_id] = (domain_id, sub_id)
+                self.kinds[sub_id] = Counter(node_type(nodes[node_id]) for node_id in members)
+                self.items[sub_id]["count"] = len(members)
+                self.items[domain_id]["count"] += len(members)
+                applicable = [rule for rule in subject_rules if rule.applies(name, title)]
+                if len(members) > subject_min:
+                    self._add_subjects(nodes, f"{name}|{key}", sub_id, members, applicable)
+                elif any(rule.subdomain for rule in applicable) or len(members) > GROUP_MAX:
+                    # A small sub-domain is split only by lines written for it (`@ Domain > Sub-domain`),
+                    # or by the headings of its sections.
+                    self._add_subjects(nodes, f"{name}|{key}", sub_id, members,
+                                       [rule for rule in applicable if rule.subdomain], by_file=False)
 
-    def _add_subjects(self, nodes, key, type_id, members, rules):
-        """Split a large type's entities into subjects: by rule, else by the file they are in.
-        Leaves the type unsplit when that would make a single subject."""
-        self._split(nodes, key, type_id, members, rules, ())
+    def _add_subjects(self, nodes, key, sub_id, members, rules, by_file=True):
+        """Split a sub-domain's entities into subjects: by rule, else (a large one) by the file they
+        are in. Leaves the sub-domain unsplit when that would make a single subject."""
+        # An asset is placed as the node that shows it is: the one in the file of this sub-domain
+        # that links to it most.
+        inside, hosts = set(members), {}
+        for node_id in members:
+            shown = [source for source in self._shown_by.get(node_id, ()) if source in inside]
+            if shown:
+                files = Counter(nodes[source]["properties"]["path"] for source in shown)
+                most = min(files, key=lambda path: (-files[path], path))
+                hosts[node_id] = min(source for source in shown if nodes[source]["properties"]["path"] == most)
+        self._split(nodes, key, sub_id, members, rules, (), hosts, by_file)
 
-    def _split(self, nodes, key, parent_id, members, rules, prefix):
+    def _split(self, nodes, key, parent_id, members, rules, prefix, hosts, by_file=True):
         """Split `members` into the subjects under `parent_id`, then split each one the rules
-        `subject <prefix> > Name` name further (however few entities it holds)."""
-        level_rules = [rule for rule in rules if rule.path[:-1] == prefix]
-        matched = {node_id: matching_subject_rule(nodes[node_id], level_rules) for node_id in members} \
+        `subject <prefix> > Name` name further (however few entities it holds). A node in `hosts`
+        (an asset) goes wherever its host goes."""
+        placed_as = lambda node_id: nodes[hosts.get(node_id, node_id)]  # noqa: E731
+        level_rules = [rule for rule in rules if rule.divides(prefix)]
+        matched = {node_id: matching_subject_rule(placed_as(node_id), level_rules) for node_id in members} \
             if level_rules else {}
         if any(matched.values()):
+            self.ruled.add(parent_id)
             self.rule_hits.update(rule for rule in matched.values() if rule)
             subjects = {node_id: rule.name if rule else OTHER_SUBJECT for node_id, rule in matched.items()}
-        elif not prefix:
-            subjects = {node_id: file_subject(nodes[node_id]) for node_id in members}
-            small = {name for name, count in Counter(subjects.values()).items() if count < 3}
-            subjects = {node_id: OTHER_SUBJECT if name in small else name for node_id, name in subjects.items()}
         else:
-            return
+            subjects = None
+            if not prefix and by_file:
+                subjects = self._small_to_other(
+                    {node_id: self._titles.get(placed_as(node_id)["properties"]["path"])
+                     or file_subject(placed_as(node_id)) for node_id in members})
+            if (not subjects or len(set(subjects.values())) < 2) and len(members) > GROUP_MAX:
+                subjects = self._chapters(nodes, members, hosts)
+            if not subjects:
+                return
+        # A concept that data shares (a value several records hold) goes where most of the records
+        # that hold it go, unless a rule placed it; one spread over many groups goes with the leftovers.
+        for node_id in members:
+            if nodes[node_id]["label"] == "concept" and not matched.get(node_id):
+                held = Counter(subjects[holder] for holder in self._holders.get(node_id, ()) if holder in subjects)
+                name, most = held.most_common(1)[0] if held else (OTHER_SUBJECT, 0)
+                subjects[node_id] = name if most * 2 > sum(held.values()) else OTHER_SUBJECT
         counts = Counter(subjects.values())
         if len(counts) < 2:
             return
@@ -458,7 +568,41 @@ class Ontology:
             self.items[subject_id]["count"] += 1
         for name in order:
             if name != OTHER_SUBJECT:
-                self._split(nodes, key, ids[name], [n for n in members if subjects[n] == name], rules, prefix + (name,))
+                self._split(nodes, key, ids[name], [n for n in members if subjects[n] == name], rules,
+                            prefix + (name,), hosts)
+
+    @staticmethod
+    def _small_to_other(subjects):
+        """Subjects with fewer than 3 entities merged into Other."""
+        small = {name for name, count in Counter(subjects.values()).items() if count < 3}
+        return {node_id: OTHER_SUBJECT if name in small else name for node_id, name in subjects.items()}
+
+    def _chapters(self, nodes, members, hosts):
+        """{entity: chapter} for a group of a document's sections: each is put under the heading
+        it is in, at the first level of headings where they part ("Player rules", "Monster turns"
+        for the questions of a FAQ). A heading is grouped with what is under it. None if the
+        headings do not divide them."""
+        chains = {}
+        for node_id in members:
+            section = hosts.get(node_id, node_id)
+            if nodes[section]["label"] != "section":
+                continue
+            chain = [section]
+            while chain[-1] in self._heading and len(chain) < 20:
+                chain.append(self._heading[chain[-1]])
+            chains[node_id] = chain[::-1]  # outermost heading first
+        if len(chains) <= GROUP_MAX:
+            return None
+        shared = 0  # how many headings all of them are under (a heading counts as under itself)
+        longest = max(len(chain) for chain in chains.values())
+        while shared < longest and len({chain[shared] if len(chain) > shared else None
+                                        for chain in chains.values()}) == 1:
+            shared += 1
+        chapter = lambda chain: chain[min(shared, len(chain) - 1)]  # noqa: E731
+        name = lambda section: nodes[section]["properties"].get("title", "").strip(" :") or OTHER_SUBJECT  # noqa: E731
+        subjects = self._small_to_other({node_id: name(chapter(chains[node_id])) if node_id in chains
+                                         else OTHER_SUBJECT for node_id in members})
+        return subjects if len(set(subjects.values()) - {OTHER_SUBJECT}) >= 2 else None
 
     def _add(self, level, item_id, name, path, parent):
         # `depth` is the item's position in a node's placement: subjects can nest, so it is not
@@ -478,22 +622,31 @@ class Ontology:
             item_id = chain[-1]["parent"]
         return chain[::-1]
 
+    def place(self, node_id):
+        """Where a node is in the tree: its placement, or for one of a record's values the
+        record's. None for a node the tree does not hold."""
+        for _ in range(3):  # an image shown by a file that is itself part of a type
+            if node_id in self.placement or node_id not in self.parts:
+                break
+            node_id = self.parts[node_id]
+        return self.placement.get(node_id)
+
+    def leaves(self):
+        """The innermost groups: {item ID: IDs of the entities directly in it}."""
+        groups = defaultdict(list)
+        for node_id, place in self.placement.items():
+            groups[place[-1]].append(node_id)
+        return groups
+
     def members(self, item_id):
-        """IDs of the nodes under an item (all nodes for None)."""
+        """IDs of the entities under an item (all of them for None)."""
         if item_id is None:
             return list(self.placement)
         level = self.items[item_id]["depth"]
         return [node_id for node_id, place in self.placement.items() if len(place) > level and place[level] == item_id]
 
-    def type_names(self, scope=None):
-        """Type name -> node count, over the nodes under scope."""
-        counts = Counter()
-        for node_id in self.members(scope):
-            counts[self.items[self.placement[node_id][2]]["name"]] += 1
-        return counts
-
     def tree(self, entities=False):
-        """The ontology as nested dicts; with entities, each type lists its node IDs."""
+        """The ontology as nested dicts; with entities, each innermost item lists its node IDs."""
         members = defaultdict(list)
         if entities:
             for node_id, place in sorted(self.placement.items()):
@@ -512,7 +665,7 @@ class Ontology:
 
 
 def outline(ontology, depth=2, types=3):
-    """A text outline of the tree: domains, their sub-domains, and each one's commonest types."""
+    """A text outline of the tree: domains, their sub-domains, and what each one mostly holds."""
     lines = []
     for domain_id in ontology.roots:
         domain = ontology.items[domain_id]
@@ -521,24 +674,48 @@ def outline(ontology, depth=2, types=3):
             continue
         for sub_id in domain["children"]:
             sub = ontology.items[sub_id]
-            kinds = ", ".join(f"{ontology.items[t]['count']:,} {ontology.items[t]['name']}"
-                              for t in sub["children"][:types])
-            more = ", ..." if len(sub["children"]) > types else ""
+            counts = ontology.kinds[sub_id]
+            kinds = ", ".join(f"{count:,} {kind}" for kind, count in
+                              sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:types])
+            more = ", ..." if len(counts) > types else ""
             lines.append(f"  {sub['name']} ({sub['count']:,}): {kinds}{more}")
     return "\n".join(lines)
 
 
-def brief(nodes, depth=4, names=6, subject_min=SUBJECT_MIN, samples=15):
+# What a node can be, as words: a group named after one of these is named after a kind of file
+# or code, not after a concept.
+KIND_WORDS = {"class", "method", "function", "interface", "struct", "enum", "record", "symbol", "section",
+              "document", "data key", "data file", "code file", "file", "image", "type"}
+
+
+def names_a_kind(name):
+    """True for a group name that is a kind of file or code ("Classes", "Sections", "Data keys")."""
+    word = " ".join(name.lower().split())
+    return word in KIND_WORDS or (word.endswith("es") and word[:-2] in KIND_WORDS) or word[:-1] in KIND_WORDS
+
+
+def sample_names(nodes, members):
+    """Sorted names of the entities that say what a group is about: its documents, sections, code
+    symbols and data records, or every entity if there are too few of those (a group of data keys
+    or images)."""
+    telling = [node_id for node_id in members
+               if nodes[node_id]["label"] in ("document", "section", "symbol", "data_record")]
+    chosen = telling if len(telling) >= 10 else members
+    return sorted({nodes[node_id]["properties"].get("name") or nodes[node_id]["properties"].get("title") or ""
+                   for node_id in chosen} - {""})
+
+
+def brief(nodes, depth=4, names=6, subject_min=SUBJECT_MIN, samples=15, edges=(), rules=()):
     """A summary of the repository's folders for an agent writing a rules file: each folder (to
     `depth` levels) with its node count, commonest types and a few names found in it, then the
-    types large enough to need subjects, with a spread of their entities' names."""
+    sub-domains large enough to need subjects, with a spread of their entities' names."""
     folders = defaultdict(list)
     for node_id, node in nodes.items():
         parts = node["properties"]["path"].split("/")[:-1]
         folders["/".join(parts[:depth]) or "(top level)"].append(node)
     lines = [f"# {len(nodes):,} nodes in {len(folders)} folders (up to {depth} levels). For each: nodes, "
              "commonest types, some names.",
-             f"# Write {RULES_FILE} lines as 'Domain > Sub-domain: regex' (first match wins).", ""]
+             f"# Write {RULES_PATH} lines as 'Domain > Sub-domain: regex' (first match wins).", ""]
     for folder in sorted(folders):
         members = folders[folder]
         kinds = Counter(node_type(node) for node in members).most_common(3)
@@ -552,15 +729,16 @@ def brief(nodes, depth=4, names=6, subject_min=SUBJECT_MIN, samples=15):
         sample = ", ".join(sorted(seen)[:names]) + (", ..." if len(seen) > names else "")
         kinds_text = ", ".join(f"{count:,} {kind}" for kind, count in kinds)
         lines.append(f"{folder}/ ({len(members):,}): {kinds_text}" + (f"; {sample}" if sample else ""))
-    ontology = Ontology(nodes, subject_min=subject_min)
-    large = [item for item in ontology.items.values() if item["level"] == "type" and item["count"] > subject_min]
+    ontology = Ontology(nodes, rules=rules, subject_min=subject_min, edges=edges)
+    large = [item for item in ontology.items.values()
+             if item["level"] == "subdomain" and item["count"] > subject_min]
     if large:
-        lines += ["", f"# Types with more than {subject_min} entities in one sub-domain. Group them by concept with "
-                      f"lines '{SUBJECT_PREFIX}Name: regex' (searched for, ignoring case, in an entity's name and "
-                      "the start of its text; first match wins; the rest go to 'Other'). Names, sampled evenly:"]
+        lines += ["", f"# Sub-domains with more than {subject_min} entities. Group each one's entities by concept "
+                      f"with lines '{SUBJECT_PREFIX}Name: regex' (searched for, ignoring case, in an entity's name "
+                      "and the start of its text; first match wins; the rest go to 'Other'). Name a subject after "
+                      "what its entities are about, never after a kind of file or code. Names, sampled evenly:"]
         for item in sorted(large, key=lambda item: (-item["count"], item["id"])):
-            names_here = sorted(nodes[node_id]["properties"].get("name") or nodes[node_id]["properties"].get("title")
-                                or "" for node_id in ontology.members(item["id"]))
+            names_here = sample_names(nodes, ontology.members(item["id"]))
             step = max(1, len(names_here) // samples)
             where = " › ".join(i["name"] for i in ontology.lineage(item["id"]))
             lines.append(f"{where} ({item['count']:,}): " + "; ".join(n[:60] for n in names_here[::step][:samples]))
@@ -569,18 +747,20 @@ def brief(nodes, depth=4, names=6, subject_min=SUBJECT_MIN, samples=15):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Group a k-graph graph's nodes into domains, sub-domains, types and entities.")
+        description="Group a k-graph graph's nodes into domains, sub-domains, subjects and entities.")
     parser.add_argument("graph", type=Path, help="Graph JSON written by k-graph")
-    parser.add_argument("--output", type=Path, help="Write the tree, with each type's node IDs, as JSON")
+    parser.add_argument("--output", type=Path, help="Write the tree, with each innermost group's node IDs, as JSON")
     parser.add_argument("--rules", type=Path, metavar="PATH",
-                        help=f"Rules file naming domains and sub-domains by concept (e.g. <repository>/{RULES_FILE})")
+                        help=f"Rules file naming domains and sub-domains by concept (e.g. <repository>/{RULES_PATH})")
     parser.add_argument("--brief", action="store_true",
                         help="Print the repository's folders with what they hold, for writing a rules file")
     parser.add_argument("--subject-min", type=int, default=SUBJECT_MIN, metavar="N",
-                        help=f"Split a type with more than N entities in one sub-domain into subjects (default {SUBJECT_MIN})")
+                        help=f"Split a sub-domain with more than N entities into subjects (default {SUBJECT_MIN})")
     parser.add_argument("--suggest", action="store_true",
-                        help="Ask a model to propose a rules file (opt-in; sends folder, type and entity names, "
-                             "never source code or text; see --prompt-only)")
+                        help="Ask a model to propose a rules file, or with --rules lines to add to that one "
+                             "(opt-in; sends folder, type and entity names and values shared by data records, "
+                             "never source code or text; see "
+                             "--prompt-only). Does only this: run again without it for the tree")
     parser.add_argument("--prompt-only", action="store_true",
                         help="With --suggest: print the prompt instead of sending it, to use with any model or agent")
     parser.add_argument("--rules-from", type=Path, metavar="FILE",
@@ -589,26 +769,31 @@ def main(argv=None):
                         help=f"With --suggest: where to write the proposed rules (default {SUGGESTED_FILE} next to the graph)")
     parser.add_argument("--model", metavar="ID", help="With --suggest: the Anthropic model (default: see k_graph/suggest.py)")
     parser.add_argument("--yes", action="store_true", help="With --suggest: send without asking first")
+    parser.add_argument("--deepen", type=int, default=0, metavar="N",
+                        help="With --suggest: up to N rounds of dividing the groups that still hold more than 10 "
+                             "entities, a few groups per request, shown with all their names. With --rules, only this "
+                             "is asked")
     parser.add_argument("--subdomains", type=int, default=SUBDOMAINS, metavar="N",
                         help=f"About how many sub-domains to make in each domain (default {SUBDOMAINS})")
     args = parser.parse_args(argv)
     if args.subdomains < 1:
         parser.error("--subdomains must be at least 1")
     try:
-        nodes = json.loads(args.graph.read_text(encoding="utf-8")).get("nodes", {})
+        graph = json.loads(args.graph.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph-ontology: {error}\n")
-    if args.brief:
-        print(brief(nodes, subject_min=args.subject_min))
-        return
-    if args.suggest:
-        from .suggest import run
-        raise SystemExit(run(args, nodes))
+    nodes, edges = graph.get("nodes", {}), list(graph.get("relations", {}).values())
     try:
         rules = load_rules(args.rules) if args.rules else []
     except (OSError, ValueError) as error:
         parser.exit(1, f"k-graph-ontology: {error}\n")
-    ontology = Ontology(nodes, args.subdomains, rules, args.subject_min)
+    if args.brief:
+        print(brief(nodes, subject_min=args.subject_min, edges=edges, rules=rules))
+        return
+    if args.suggest:
+        from .suggest import run
+        raise SystemExit(run(args, nodes, edges))
+    ontology = Ontology(nodes, args.subdomains, rules, args.subject_min, edges)
     if args.output:
         data = {"graph": args.graph.name, "levels": list(LEVELS), "domains": ontology.tree(entities=True)}
         args.output.parent.mkdir(parents=True, exist_ok=True)

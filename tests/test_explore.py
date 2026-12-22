@@ -79,12 +79,18 @@ class ExplorerTests(unittest.TestCase):
         ids = [node["id"] for node in overview["nodes"]]
         self.assertEqual(ids[0], "section:docs/rules.md:1")  # two references
         self.assertNotIn("file:art/Icon.svg", ids)  # nothing references it
-        self.assertIn({"source": "section:docs/art.md:1", "target": "file:art/Hero.png",
-                       "label": "links_to", "match": None}, overview["links"])
-        assets = self.index.overview(categories={"asset"})
-        self.assertEqual([n["id"] for n in assets["nodes"]], ["file:art/Hero.png"])
-        self.assertEqual((assets["total"], assets["links"]), (2, []))
-        self.assertIn("file:art/Icon.svg", [n["id"] for n in self.index.overview({"asset"}, contains=True)["nodes"]])
+        # Images are not nodes of the graph view: they are shown with what links to them, on its details.
+        self.assertNotIn("file:art/Hero.png", ids)
+        assets = self.index.overview(categories={"asset"}, contains=True)
+        self.assertEqual((assets["nodes"], assets["total"], assets["links"]), ([], 0, []))
+        shown = [edge["node"] for edge in self.index.node("section:docs/art.md:1")["outgoing"]
+                 if edge["label"] == "links_to"]
+        self.assertEqual([(n["id"], n["attached"]) for n in shown], [("file:art/Hero.png", True)])
+        # A neighbour says what it holds: a document and its sections.
+        holder = next(edge["node"] for edge in self.index.node("section:docs/art.md:1")["incoming"]
+                      if edge["label"] == "contains")
+        self.assertGreaterEqual(holder["child_count"], 1)
+        self.assertTrue(holder["children"])
         code = self.index.search("", categories={"code"})["results"]
         self.assertEqual({n["category"] for n in code}, {"code"})
 

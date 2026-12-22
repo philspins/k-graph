@@ -21,7 +21,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from .explore import LABEL_ORDER, GraphIndex
-from .ontology import RULES_FILE, outline
+from .graph import STRUCTURE
+from .ontology import find_rules, outline
 
 GRAPH_CANDIDATES = ("docs/k-graph/knowledge-graph.json", "knowledge-graph.json", ".k-graph/knowledge-graph.json")
 NOTES = ".k-graph/memory.jsonl"
@@ -93,23 +94,28 @@ class MemoryBank:
             raise MemoryBankError(
                 f"No knowledge graph at {self.graph_path}. Build one with the rebuild tool, or run "
                 f"k-graph {self.repository} --output {self.graph_path}") from None
-        rules = self.repository / RULES_FILE
-        try:  # editing the ontology rules regroups the graph too
-            rules_stat = rules.stat()
-            rules_stamp = (rules_stat.st_mtime_ns, rules_stat.st_size)
+        rules = find_rules(self.repository)
+        try:  # editing, adding or moving the ontology rules regroups the graph too
+            rules_stat = rules.stat() if rules else None
         except OSError:
-            rules_stamp = None
+            rules_stat = None
+        rules_stamp = (rules, rules_stat.st_mtime_ns, rules_stat.st_size) if rules_stat else None
         stamp = (stat.st_mtime_ns, stat.st_size, rules_stamp)
         if stamp != self._stamp:
             try:
                 self._index = GraphIndex(self.graph_path, self.repository)
             except ValueError as error:  # a rules file line it cannot read
                 raise MemoryBankError(str(error)) from None
-            self._by_path, self._by_name = defaultdict(list), defaultdict(list)
+            self._by_path, self._by_name, self._by_member = defaultdict(list), defaultdict(list), defaultdict(list)
             for node_id, node in self._index.nodes.items():
                 props = node["properties"]
                 self._by_path[props["path"]].append(node_id)
                 self._by_name[compact(props.get("name") or props.get("title") or "")].append(node_id)
+            # A method or function no document refers to is not a node: its name finds what holds it.
+            for node_id, node in self._index.nodes.items():
+                for member in filter(None, (node["properties"].get("members") or "").split("; ")):
+                    if not self._by_name.get(compact(member)):
+                        self._by_member[compact(member)].append(node_id)
             self._stamp = stamp
         return self._index
 
@@ -150,7 +156,7 @@ class MemoryBank:
                           and index.nodes[node_id]["properties"]["start_line"] <= line
                           <= index.nodes[node_id]["properties"]["end_line"]]
                 return min(inside, key=lambda node_id: self._span(node_id), default=file_id)
-        named = self._by_name.get(compact(ref), []) if compact(ref) else []
+        named = (self._by_name.get(compact(ref)) or self._by_member.get(compact(ref), [])) if compact(ref) else []
         if len(named) == 1:
             return named[0]
         if named:
@@ -282,7 +288,7 @@ class MemoryBank:
             if type and type.lower() not in (index.types[node_id].lower(), node["label"]):
                 continue
             if domain:
-                place = index.ontology.placement.get(node_id)
+                place = index.ontology.place(node_id)
                 if not place or domain not in index.ontology.items[place[0]]["name"].lower():
                     continue
             name = (props.get("name") or props.get("title") or "").lower()
@@ -325,6 +331,8 @@ class MemoryBank:
         groups = [
             ("Mentions", node["outgoing"], "mentions"), ("Mentioned by", node["incoming"], "mentions"),
             ("Links to", node["outgoing"], "links_to"), ("Linked from", node["incoming"], "links_to"),
+            ("Has value", node["outgoing"], "has_value"), ("Shared by", node["incoming"], "has_value"),
+            ("Implements", node["outgoing"], "implements"), ("Implemented by", node["incoming"], "implements"),
             ("Contains", node["outgoing"], "contains"), ("Contained in", node["incoming"], "contains"),
         ]
         for title, edges, label in groups:
@@ -332,9 +340,9 @@ class MemoryBank:
             if not edges:
                 continue
             lines += ["", f"{title} ({len(edges)}):"]
-            for edge in edges[:limit if label != "contains" else limit * 3]:
+            for edge in edges[:limit if label not in STRUCTURE else limit * 3]:
                 lines.append(f"- {self.describe(edge['node']['id'])}{evidence(edge)}")
-            shown = limit if label != "contains" else limit * 3
+            shown = limit if label not in STRUCTURE else limit * 3
             if len(edges) > shown:
                 lines.append(f"- ... and {len(edges) - shown} more")
         notes = self.notes_about([props["path"]])
@@ -376,10 +384,10 @@ class MemoryBank:
         incoming, outgoing = defaultdict(list), defaultdict(list)
         for node_id in scope:
             for edge in index.incoming[node_id]:
-                if edge["label"] != "contains" and edge["source_id"] not in scope:
+                if edge["label"] not in STRUCTURE and edge["source_id"] not in scope:
                     incoming[edge["source_id"]].append(edge)
             for edge in index.outgoing[node_id]:
-                if edge["label"] != "contains" and edge["target_id"] not in scope:
+                if edge["label"] not in STRUCTURE and edge["target_id"] not in scope:
                     outgoing[edge["target_id"]].append(edge)
         lines = [f"Related to {title}:"]
         lines += self._grouped("Described or referenced by", incoming, "source_id", limit)
@@ -436,17 +444,21 @@ class MemoryBank:
             chain = " › ".join(i["name"] for i in ontology.lineage(item["id"]))
             lines = [f"{chain} [{item['level']}] · {item['count']:,} nodes" + (f" · {item['path']}" if item["path"] else "")]
             children = item["children"]
-        if item is not None and not item["children"]:  # a type with no subjects, or a subject
+        if item is not None and not item["children"]:  # a sub-domain with no subjects, or an innermost subject
             members = sorted(ontology.members(item["id"]), key=lambda node_id: (-index.weights[node_id], node_id))
-            lines.append(f"Most-referenced {item['name']} nodes:")
+            lines.append(f"Most-referenced nodes in {item['name']}:")
             lines += [f"- {self.describe(node_id)}" for node_id in members[:limit]]
             if len(members) > limit:
-                lines.append(f"- ... and {len(members) - limit} more (search with type={item['name']!r})")
+                lines.append(f"- ... and {len(members) - limit} more (use search to find one by name)")
             return "\n".join(lines)
         for child_id in children:
             child = ontology.items[child_id]
-            kinds = ", ".join(f"{ontology.items[t]['count']:,} {ontology.items[t]['name']}"
-                              for t in child["children"][:4]) if child["level"] in ("domain", "subdomain") else ""
+            if child["level"] == "subdomain":  # what it mostly holds, to tell sub-domains apart
+                held = sorted(ontology.kinds[child_id].items(), key=lambda pair: (-pair[1], pair[0]))[:4]
+                kinds = ", ".join(f"{count:,} {kind}" for kind, count in held)
+            else:  # a domain's sub-domains, or a subject's own subjects
+                kinds = ", ".join(f"{ontology.items[c]['count']:,} {ontology.items[c]['name']}"
+                                  for c in child["children"][:4])
             lines.append(f"- {child['name']} ({child['count']:,}{': ' + kinds if kinds else ''}) · id: {child_id}")
         return "\n".join(lines)
 

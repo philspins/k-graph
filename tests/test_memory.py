@@ -20,7 +20,8 @@ class MemoryTests(unittest.TestCase):
         (self.root / "docs").mkdir(parents=True)
         (self.root / "src").mkdir()
         (self.root / "docs" / "rules.md").write_text(
-            "# Battle\nResolve damage with `DamageRules`.\n\n# Healing\nSee [code](../src/DamageRules.cs).\n",
+            "# Battle\nResolve damage with `DamageRules`.\n\n# Healing\nSee [code](../src/DamageRules.cs).\n"
+            "\n# Hurting\nCall `Hurt`.\n",
             encoding="utf-8")
         (self.root / "src" / "DamageRules.cs").write_text(
             "static class DamageRules {\n  static void Hurt() {}\n}\n", encoding="utf-8")
@@ -56,7 +57,7 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Healing", self.bank.search("code", type="section"))
         self.assertIn("0 nodes", self.bank.search("damage", domain="nope"))
         node = self.bank.node("DamageRules")
-        self.assertIn("Ontology: Source code › src › class", node)
+        self.assertIn("Ontology: Source code › src\n", node)  # concepts only: no level for what the node is
         self.assertIn("static class DamageRules {", node)
         self.assertIn("“DamageRules” at docs/rules.md:2, code ✓", node)
         related = self.bank.related("src/DamageRules.cs")
@@ -67,18 +68,32 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("docs/", self.bank.related("docs").splitlines()[0])
         self.assertIn("id: domain:", self.bank.ontology())
         self.assertIn("[domain]", self.bank.ontology("Documentation"))
-        self.assertIn("[subdomain]", self.bank.ontology("docs"))
+        docs = self.bank.ontology("docs")
+        self.assertIn("[subdomain]", docs)
+        self.assertIn("Most-referenced nodes in docs:", docs)  # a small sub-domain lists its entities
+        self.assertRegex(self.bank.ontology("Documentation"), r"- docs \(\d+: \d+ section")  # and says what it holds
         with self.assertRaises(MemoryBankError):
             self.bank.ontology("nope")
 
     def test_ontology_follows_the_rules_file(self):
         self.assertIn("[domain]", self.bank.ontology("Documentation"))
-        rules = self.root / ".kgraph-ontology"
+        rules = self.root / ".k-graph" / ".kgraph-ontology"
+        rules.parent.mkdir(exist_ok=True)
         rules.write_text("Combat rules: ^(docs|src)/\n", encoding="utf-8")
         self.assertIn("Combat rules (", self.bank.overview())
         rules.write_text("not a rule\n", encoding="utf-8")
         with self.assertRaises(MemoryBankError):
             self.bank.overview()
+
+    def test_ontology_still_reads_a_rules_file_at_the_repository_root(self):
+        (self.root / ".kgraph-ontology").write_text("Old place: ^(docs|src)/\n", encoding="utf-8")
+        self.assertIn("Old place (", self.bank.overview())
+        rules = self.root / ".k-graph" / ".kgraph-ontology"
+        rules.parent.mkdir(exist_ok=True)
+        rules.write_text("New place: ^(docs|src)/\n", encoding="utf-8")
+        overview = self.bank.overview()  # the one in .k-graph wins, as soon as it is there
+        self.assertIn("New place (", overview)
+        self.assertNotIn("Old place (", overview)
 
     def test_notes_are_anchored_recalled_flagged_when_stale_and_forgotten(self):
         saved = self.bank.remember("Hurt never kills; death is checked by the caller.",
@@ -199,8 +214,8 @@ class MemoryTests(unittest.TestCase):
         self.bank.rebuild()
         self.assertEqual(self.bank.unresolved("Apply"), {"symbol": 7})
         self.assertIn("1 terms are defined in too many files", self.bank.overview())
-        self.assertIn("Not linked from documents: 'Apply' is defined in 7 files, over the limit of 5",
-                      self.bank.node("symbol:src/Rules0.cs:1:Apply"))
+        # A method no document links to is not a node: its name finds the class that holds it.
+        self.assertIn(self.bank.resolve("Apply"), {f"symbol:src/Rules{n}.cs:1:Rules{n}" for n in range(7)})
         self.assertIn("Not linked from documents", self.bank.search("apply"))
         self.assertNotIn("Not linked from documents", self.bank.search("hurt"))
 

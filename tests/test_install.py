@@ -35,7 +35,8 @@ class InstallTests(unittest.TestCase):
     def test_install_writes_the_server_hooks_skills_and_instructions(self):
         self.assertEqual(self.go(), 0)
         server = json.loads(self.read(".mcp.json"))["mcpServers"]["k-graph"]
-        self.assertTrue(server["command"].endswith("k-graph-mcp") or server["command"].endswith("k-graph-mcp.exe"))
+        # Windows spells the extension as PATHEXT does (.EXE) when the command is found on PATH.
+        self.assertTrue(server["command"].lower().endswith(("k-graph-mcp", "k-graph-mcp.exe")))
         hooks = json.loads(self.read(".claude/settings.local.json"))["hooks"]
         self.assertEqual(sorted(hooks), ["SessionStart", "UserPromptSubmit"])
         self.assertIn("--hook", hooks["SessionStart"][0]["hooks"][0]["command"])

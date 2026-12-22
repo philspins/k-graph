@@ -4,7 +4,7 @@ Generate a local, evidence-backed knowledge graph of a repository using
 [tree-sitter](https://github.com/tree-sitter/tree-sitter) and
 [LlamaIndex](https://github.com/run-llama/llama_index). It links design, rules and
 planning documents to the source symbols and data keys they name, groups the nodes into an
-ontology (domains › sub-domains › types › entities), and serves both to coding agents such as
+ontology of concepts (domains › sub-domains › subjects › entities), and serves both to coding agents such as
 Claude Code as a memory bank. No model, API key, or network connection is needed after
 installation.
 
@@ -91,8 +91,9 @@ A step-by-step walkthrough; the table under [Run locally](#run-locally) lists ev
    `.k-graph/knowledge-graph.json` in the repository, so writing it to one of those means
    `k-graph-mcp` needs no `--graph` option. The output file itself is never scanned.
    A graph can reach tens of megabytes, so for a large repository write it to
-   `.k-graph/knowledge-graph.json` and add `.k-graph/knowledge-graph.json*` to `.gitignore` (keep
-   `.k-graph/memory.jsonl` tracked if you share notes), so no large file is ever committed.
+   `.k-graph/knowledge-graph.json` and add `.k-graph/knowledge-graph.json*` to `.gitignore`, so no
+   large file is ever committed. Keep the small files beside it tracked: `.k-graph/.kgraph-ontology`
+   (the [ontology rules](#naming-groups-by-concept)) and, if you share notes, `.k-graph/memory.jsonl`.
 
    When it finishes it prints the node and edge counts and, if any, the terms it did not
    link because they are defined in more than `--max-target-files` files (default 5).
@@ -151,13 +152,18 @@ only tells the explorer where to read source lines from. If the graph's files ar
 folder, the explorer prints a warning and shows it in the header.
 
 - **Ontology** (View: Ontology, the default): the [ontology](#ontology) as nested groups, like
-  a map. The bar at the top right switches between **Domains**, **Sub-domains**, **Types** and
-  **Entities**; click a domain, sub-domain or type to open it, and the trail below the bar to go
+  a map. The bar at the top right switches between **Domains**, **Sub-domains**, **Subjects** and
+  **Entities**; click a domain, sub-domain or subject to open it (a sub-domain too small to have
+  subjects opens straight to its entities), and the trail below the bar to go
   back up, or zoom out past the fitted view to go up a level at a time (to the domains and the
   links between them). Each item is drawn inside an outline for its parent, within a wider outline for its
-  grandparent: types inside their sub-domain inside their domain, and entities (sized by
-  references, with the reference edges among them) inside their type inside their sub-domain.
-  Labels that would overlap appear as you zoom in. A search result opens among the entities of
+  grandparent: subjects inside their sub-domain inside their domain, and entities (sized by
+  references, with the reference edges among them) inside their subject or sub-domain. What a node
+  is (a class, a method, a section, an image) is not a level: hover over an item to see it.
+  Labels that would overlap appear as you zoom in. Edges are drawn with a slight curve, and each
+  item has small dots around it for what it holds one level down (its biggest sub-items, or its
+  most-referenced entities, with "+N" for the rest): they are named once you zoom in, and clicking
+  a dot opens that sub-item directly. A search result opens among the entities of
   its sub-domain.
 - **Graph** (View: Graph; the explorer remembers the view you last chose): an animated
   force-directed graph of
@@ -166,22 +172,34 @@ folder, the explorer prints a warning and shows it in the header.
   pan, scroll to zoom. Click a node to highlight its neighbours and list its connections in a
   pane on the right. Click a connection to centre the view on it at the current zoom; one the
   overview left out is added beside the node you came from. **Back** in the pane returns to
-  the previous node. Choose how many nodes to show,
+  the previous node. Selecting never leaves the graph: everything but the node and its
+  neighbours is greyed out, picking a result in the left list selects it in place, and the full
+  details page opens only from the pane's "Open details and source" link. The selected node's
+  edges are labelled with what they are (`mentions · code`, `links to`, `contains`), and every
+  edge is labelled once you zoom in. The file or document that holds the node is drawn with what
+  it holds (up to 40), joined by `contains` edges, and removed again when you select something
+  elsewhere. Choose how many nodes to show,
   include `contains` edges, or switch to a layered layout (documents on one side, what they
   reference on the other; without `contains` edges the reference graph is acyclic).
 - **Search and filters** (left): search names, titles and paths, filter by node type, and
   limit search and the overview to Docs, Code, Data or Assets. The button beside the search
   box collapses the panel.
+- **Images and code files** are not drawn in the Graph and Ontology views: an image belongs to
+  what links to it and a code file to the type it implements. They are listed on the details
+  of what refers to them and are nodes of its neighbourhood; search still finds them.
 - **Details** ("Open details and source"): a node's neighbourhood, its source lines or
-  artwork preview, and every edge with its evidence. Filter mentions by match kind, and click
+  artwork preview, and every edge with its evidence. The neighbourhood is drawn as a graph:
+  an arrow for each connection, pointing the way the edge does and labelled with what it is
+  (thicker when there are several); a neighbour is sized by how much refers to it and has a
+  ring, with names beside it, for what it holds (a document's sections, a type's members). Filter mentions by match kind, and click
   a cited line to show it in the source pane.
 
 With `--repository`, source lines and images are read from the repository, and each edge
 is marked ✓ if its text is still at the cited line or ✗ stale if not. Without it, only
 section text stored in the graph is shown.
 
-The explorer names the ontology's domains with the repository's `.kgraph-ontology` rules file
-when `--repository` has one (see [Ontology](#ontology)); `--ontology PATH` uses another file.
+The explorer names the ontology's domains with the repository's `.k-graph/.kgraph-ontology` rules
+file when `--repository` has one (see [Ontology](#ontology)); `--ontology PATH` uses another file.
 Use `--port` to change the port and `--no-browser` to not open a browser. The server
 binds to `127.0.0.1` by default, uses only the Python standard library and a vendored copy
 of [force-graph](https://github.com/vasturiano/force-graph) (MIT), makes no network
@@ -190,21 +208,22 @@ can be bookmarked.
 
 ## Ontology
 
-`k-graph-ontology` groups a graph's nodes into a tree of domains, sub-domains, types and entities, with an optional level of subjects, the way the explorer's
+`k-graph-ontology` groups a graph's nodes into a tree of concepts: domains, sub-domains, subjects
+(only where a sub-domain is large) and entities, the way the explorer's
 Ontology view and the memory bank's `ontology` tool show them:
 
 ```sh
 k-graph-ontology knowledge-graph.json                         # print domains and sub-domains
 k-graph-ontology knowledge-graph.json --output ontology.json  # also write the tree with node IDs
-k-graph-ontology knowledge-graph.json --rules repo/.kgraph-ontology  # name groups by concept
+k-graph-ontology knowledge-graph.json --rules repo/.k-graph/.kgraph-ontology  # name groups by concept
 k-graph-ontology knowledge-graph.json --brief                 # folders and what they hold, for writing rules
 ```
 
 ### Naming groups by concept
 
 Folder names make poor group names: `Gh/Core` is the rules engine, and its tests belong with it.
-A `.kgraph-ontology` file at the repository root names domains and sub-domains by concept. Each
-line maps a regular expression, searched for in repository-relative paths, to `Domain >
+A `.kgraph-ontology` file in the repository's `.k-graph` folder names domains and sub-domains by
+concept. Each line maps a regular expression, searched for in repository-relative paths, to `Domain >
 Sub-domain` or just `Domain`; the first line that matches a file places it:
 
 ```text
@@ -217,25 +236,36 @@ Game design: ^docs/design/
 
 A domain given without a sub-domain is split by folder, as below, and a file no line matches is
 grouped automatically. k-graph never calls a model, so the concepts come from whoever writes the
-file: a person, or a coding agent asked to "write a `.kgraph-ontology` for this repository from
-`k-graph-ontology <graph> --brief` and the project's docs". The explorer and the memory bank
-read the file from the repository, and the memory bank regroups as soon as it changes.
+file: a person, or a coding agent asked to "write a `.k-graph/.kgraph-ontology` for this repository
+from `k-graph-ontology <graph> --brief` and the project's docs". The explorer and the memory bank
+read the file from the repository's `.k-graph` folder, and the memory bank regroups as soon as it
+changes. A `.kgraph-ontology` at the repository root, where the file used to go, is still read
+when the `.k-graph` folder has none. The file is small and meant to be committed, unlike the graph.
 
 | Level | Made from |
 |---|---|
 | Domain | The rules file's domain for the file, else what the file is for, from its category and path: **Documentation**, **Source code**, **Tests** (files in test folders or named like tests), **Data**, **Assets**, **Configuration** (`ProjectSettings/`, `Packages/`, dotfiles, `pyproject.toml`, `*.toml`, ...), **Build, CI and tooling** (`.github/workflows/`, `tools/`, `scripts/`, `Dockerfile`, ...) and **Third-party** (`vendor/`, `node_modules/`, `Plugins/`, `TextMesh Pro/`, ...). |
 | Sub-domain | The rules file's sub-domain for the file, else the domain's remaining files split by folder into about `--subdomains N` (default 8) groups of similar size: the largest folder is split into its subfolders until there are enough groups (a folder holding most of the domain is split even then), at most two folder levels down. A folder with one subfolder and nothing else is skipped over; small leftovers are folded into `other`. Each file weighs the square root of its node count, so a folder of images or a few large data files do not dominate. |
-| Type | What a node is: `class`, `method`, `function`, `interface`, `struct`, `enum`, `enum member`, `record`, `test` and `test class` (symbols in test folders or files), `code file`, `data file`, `test file`, `workflow`, `data key`, `document`, `section`, `image`, `PDF`, `audio`, `font`, `3D model`. |
-| Subject | Only for a type with more than `--subject-min N` (default 60) entities in one sub-domain, so a small repository's tree stays shallow. The entities are grouped by the rules file's `subject` lines, else by the file they are in (a file's name, without its number and extension), with groups of under three folded into `Other`. A type that would make a single subject is left whole. |
-| Entity | The graph's nodes. |
+| Subject | For a sub-domain with more than `--subject-min N` (default 60) entities, so a small repository's tree stays shallow (a smaller one is divided only by `subject` lines written for it with `@ Domain > Sub-domain`). The entities are grouped by the rules file's `subject` lines, else by the file they are in (a file's name, without its number and extension), so a document sits with its sections and a class with its methods; groups of under three are folded into `Other`. An image or other asset that a document of the same sub-domain links to goes where the linking section goes, so a diagram sits with the text that shows it. A sub-domain that would make a single subject is left whole. A group of more than 10 sections, in a sub-domain of any size, is then split by the headings they are under, at the first level where they part: a FAQ's questions go under its own chapters ("Player rules", "Monster turns"), each heading with what is under it. Lines in the rules file come first. |
+| Entity | The graph's nodes. A data record (an element of an array in a JSON or YAML file: one card of a deck) is one entity, and a data file is one; their keys are values, not entities. A concept that data shares is one too: it goes in the group most of the records that hold it are in, with the leftovers when they are spread out, unless a `subject` line matches its name. Files that are not knowledge themselves are not entities: an image or other asset belongs to what links to it, and a code file to the type it implements (a code file with no type in the graph is still one). They are found from the details of what refers to them. |
+
+Every level is a concept: what a group's contents are about. What a node *is* is not a level of the
+tree. It is a fact about each entity, its type, shown beside its name, counted to describe a
+group ("312 section, 223 image") and usable as a search filter: `class`, `method`, `function`,
+`interface`, `struct`, `enum`, `enum member`, `record`, `test` and `test class` (symbols in test
+folders or files), `code file`, `data file`, `test file`, `workflow`, `data record`, `concept`, `data key`,
+`document`, `section`, `image`, `PDF`, `audio`, `font`, `3D model`.
 
 ### Subjects
 
-Some types are too big to read as one list, for example 197 FAQ questions in one file. Name
+Grouping by file is only a start: one file can hold 197 FAQ questions, and one concept can be
+spread over many files. Name
 subjects by concept with `subject` lines in the same rules file. The regular expression is
-searched for, ignoring case, in an entity's name and the first 400 characters of its text, and
-the first matching line wins. Entities no line matches go to `Other`. `@ Domain > Sub-domain`
-limits a line to that part of the tree, so a rulebook rule does not regroup tests or data:
+searched for, ignoring case, in an entity's name (a file's name, for a file) and the first 400
+characters of its text, and the first matching line wins; `^` and `$` are the ends of a line, so
+`^(Long rest|Short rest)$` names entities exactly. Entities no line matches go to `Other`.
+`@ Domain > Sub-domain` limits a line to that part of the tree, so a rulebook rule does not
+regroup tests or data:
 
 ```text
 subject Resting @ Game design > Rulebook: long rest|short rest|exhaust
@@ -247,8 +277,20 @@ Subjects nest to any depth: `subject Play overview > Ability cards: ability card
 subject "Play overview" (named by another `subject` line, or by its file) into groups, and
 `subject Play overview > Ability cards > Monster: monster` splits that again. A nested line always
 applies, however few entities it divides. Entities no line of a level matches go to `Other` there.
+`subject * > Ability cards: ability card` divides every subject of that level the same way.
 
-`k-graph-ontology <graph> --brief` ends with each large type and a sample of its entities' names,
+A name or a file name is a weak sign of what something is, so data records are grouped by what
+they hold. The scan writes each record's values as `key=value` (every value in it, at any depth,
+that is 40 characters or shorter), and a subject line is searched for in those too. This groups
+each class's cards, whichever file they are in, by what the card does:
+
+```text
+subject * > Ranged attacks @ Game content > Characters and cards: type=attack\b.*type=range\b
+subject * > Melee attacks @ Game content > Characters and cards: type=attack\b
+subject * > Healing and protection @ Game content > Characters and cards: type=(heal|shield)\b
+```
+
+`k-graph-ontology <graph> --brief` ends with each large sub-domain and a sample of its entities' names,
 which is what a person or agent needs to write these lines.
 
 ### Having a model draft the rules
@@ -266,19 +308,53 @@ k-graph-ontology graph.json --suggest --rules-from answer.md        # check an a
 k-graph-ontology graph.json --rules .kgraph-ontology.suggested      # look at the result before adopting it
 ```
 
-- **What is sent:** folder names with counts and common types, and entity names (class and
-  document titles) sampled from the large groups. Never source code or the text of sections. The
+- **What is sent:** folder names with counts and common types, entity names (class and
+  document titles, names of data records) sampled from the large groups, for each group of data
+  records the values that several of them share with how many hold each (`type: attack 316,
+  move 249`; a value only one record holds, such as a name, an ID or a key, is not sent), and
+  with `--rules FILE` the text of that file. Never source code or the text of sections. The
   command shows the size (characters divided by four) and asks first; `--yes` skips the question.
   Names can still reveal what a project is about, so use `--prompt-only` if that matters.
-- **Checked before it is written:** every line must parse, every rule must match something, and a
-  group that leaves most of its entities in `Other` is reported. A bad answer is sent back once with
-  the problems listed; if the second one is also bad nothing is written.
+- **Starting from your own rules:** with `--rules FILE` the model is shown that file and asked only
+  for lines to add to it: `subject` lines that divide its large groups, and path lines for files it
+  leaves ungrouped. Your domains and sub-domains stay, and the proposal is your file with the
+  additions after it. Without `--rules` it proposes a whole file, written the way a person writes
+  one: path lines first, each domain one concern of the project with its code, tests, data and
+  documents together, and `subject` lines only for a group whose entity names were sent and can
+  be covered. A group it leaves alone is divided by file.
+- **Dividing the large groups:** `--deepen N` runs up to N rounds. A round asks about every group
+  that still holds more than 10 entities, a few groups per request (at most 8 groups and about
+  3,000 tokens of names each, so an answer stays well inside the output limit, and at most 25
+  requests a round). Each request lists the name of every entity in its groups, and for data
+  records the values they share, and asks for lines that divide each group by concept: a FAQ's
+  questions by what they ask about. The next round is shown the parts that are still too large,
+  so the tree gets as deep as its contents need. A request whose answer cannot be used is skipped
+  and the round keeps the others. Groups of sections, code and data records are asked
+  about before groups of keys and images. With `--rules FILE` only this is asked, and the lines
+  are added to that file. A group of leftovers (`Other`) is not divided. The log says how many
+  requests a round makes; start with one or two rounds and look at the result.
+- **Checked before it is written:** every line must parse, every rule must match something, a
+  group named after a kind of file or code ("Sections", "Classes") is rejected, and a
+  group that leaves most of its entities in `Other` is reported. An answer with problems is sent
+  back once with the problems listed, and with names of the entities its subject rules left in
+  `Other`. If the second answer has problems too it is still written, so an answer you paid for is
+  not thrown away: the lines the checks reject are commented out, each with the reason, and what is
+  left to review is listed at the top of the file. Only an answer with no usable rule writes
+  nothing. The problems of each attempt are printed. An answer that was cut off at the output
+  limit, or that the model declined to give, is reported as that and is not retried.
+  `--rules-from` only checks: it writes nothing while the file has problems.
 - **Where it goes:** `.kgraph-ontology.suggested` next to the graph (`--suggest-output` to choose),
-  never over your existing `.kgraph-ontology`.
+  never over your existing rules file. To adopt it, save it as `.k-graph/.kgraph-ontology` in the
+  repository.
 - **API key:** the `ANTHROPIC_API_KEY` environment variable, else a line `ANTHROPIC_API_KEY=...` in a
   `.env` file in the current folder or next to the graph (the environment wins). Nothing else in
   the file is read. Keep `.env` out of version control.
-- **Model:** `--model ID`; the default is `claude-sonnet-5-5`. The call uses only the standard library.
+- **Model:** `--model ID`; the default is `claude-opus-5-5` (`--model claude-sonnet-5-5` costs about
+  half as much). The call uses only the standard library and is streamed, with room for 64,000
+  output tokens, which the model's thinking counts toward. It opts in to the API's server-side
+  fallback, so if a safety classifier declines the request another model may answer it.
+- **Its own step:** `--suggest` only drafts rules. Run the command again without it to print the
+  outline or write the tree with `--output`.
 
 The tree is computed from the graph and the rules, deterministically and without a model: the
 same graph and rules always give the same tree. Symbol types need a graph built by this version, which records each
@@ -337,10 +413,10 @@ k-graph-mcp --print-config                       # the .mcp.json and hook settin
 | Tool | Use |
 |---|---|
 | `overview` | The map: graph size and age, files changed since it was built, domains and sub-domains with their commonest types, the most-referenced documents and code, and the number of notes. |
-| `search` | Nodes whose name, path or section text contains every word; exact names first. Filter by `type` (from the ontology) or `domain`. Matching notes are listed too. |
+| `search` | Nodes whose name, path or section text contains every word; exact names first. Filter by `type` (what a node is: `class`, `section`, ...) or `domain`. Matching notes are listed too. |
 | `node` | One node by ID, path, `path:line` or name: its place in the ontology, source lines, every link with its cited text and whether that text is still at the cited line, and notes about it. |
 | `related` | Before editing a file, folder or symbol: the documents that describe or link to it, grouped by document with the names they matched, what it refers to, and notes anchored to it. |
-| `ontology` | Browse domains › sub-domains › types; a type lists its most-referenced nodes. |
+| `ontology` | Browse domains › sub-domains › subjects; the innermost group lists its most-referenced nodes. |
 | `recall` | Saved notes, best match or newest first, or only those about a path. |
 | `remember` | Save a note for later sessions, anchored to paths, `path:line`, names or node IDs, with tags. |
 | `forget` | Delete a note. |
@@ -495,17 +571,21 @@ Every file node's ID is `file:` plus its URL-encoded path.
 | Node label | Source |
 |---|---|
 | `document` | A Markdown, text or reStructuredText file. |
-| `section` | A document split at `#` headings (headings inside code fences are ignored). Holds `title` and `text`. |
-| `file` | A source code or data file. |
+| `section` | A document split at `#` headings (headings inside code fences are ignored). Holds `title` and `text`. Numbering in front of a heading is not part of the title: "13.3 Lost actions", "4. Scenario setup", "Step 2 — Determining initiative" and "Appendix E: Treasure index" are titled without it, and it is kept as `number`. An ID the text is known by ("D-112 ...") stays. A title has no colons: one at the end is dropped ("Scenario 47:" is "Scenario 47") and one between two parts becomes a dash ("Game Variant: Solo Play" is "Game Variant — Solo Play"). A heading that is only a number ("12.") is titled "Section 12". |
+| `file` | A source code or data file. A JSON or YAML file records `facts`: its values outside its data records, unnamed array elements included, as `key=value; ...` (at most 600 characters). A file whose name does not say what it is gets a `title`, shown as its name: the name its top-level object gives itself (`44.json` holding `"name": "Tribal Assault"`), else for a file named only by a number its folder and the number (`data/scenarios/45.json` is "Scenario 45"). |
 | `asset` | Artwork and other binary files: images, PDFs, fonts, audio and 3D models. Records `bytes`; content is not read, and `start_line`/`end_line` are 0. |
-| `symbol` | Named declarations parsed by tree-sitter from Python, JavaScript, TypeScript, C# (classes, structs, records, interfaces, enums and enum members, methods, delegates), GDScript, Java, Go, Rust, C and C++. Records `name` and `kind` (`class`, `method`, `function`, `enum member`, …; a function inside a class is a `method`). |
-| `data_key` | Keys in JSON and YAML files. CSV and TOML files get file nodes only. |
+| `symbol` | Named declarations parsed by tree-sitter from Python, JavaScript, TypeScript, C# (classes, structs, records, interfaces, enums and enum members, methods, delegates), GDScript, Java, Go, Rust, C and C++. Records `name` and `kind` (`class`, `method`, `function`, `enum member`, …; a function inside a class is a `method`). Types are always nodes. A method, function or enum member is a node only if a document refers to it; otherwise its name is listed in `members` of the type around it, or of its file (at most 1,000 characters), and a note or lookup by that name finds the holder. |
+| `data_record` | A named object that is an element of an array in a JSON or YAML file and is not inside another one: a card, a workflow step. Only an element with a `name`, `title` or `label` is a record; an unnamed one (a level's stats, a perk, a room) is part of its file, and its values go in the file's `facts`. Records `name`, `collection` (the key of the array) and `facts` (its values as `key=value; ...`, at most 600 characters). |
+| `concept` | A value that at least 3 data files or records share, such as `"group": "solo"` in every solo scenario: the thing those records have in common, as a node of its own ("Solo"). Only a word or a few words count (letters, up to 40 characters, at least 4 letters): not a number, an ID, `true`/`false`, or a record's own `name`, `title` or `label`. Values are compared without case. Records `name` ("inox-archer" is "Inox archer"), `value` (as first written), `keys` (the keys it is a value of), `shared_by` (how many hold it); its `path` and line are where it is first written. |
+| (no node) | Keys of JSON and YAML files are not nodes: they are the names of values, kept in `facts`. A document that names a key links to its file, and the edge's evidence adds `key` and `key_line`. CSV and TOML files get file nodes only. Graphs built before this have `data_key` nodes, which still load. |
 
 | Edge | Meaning and evidence |
 |---|---|
-| `contains` | File → its sections, symbols and data keys. |
+| `has_value` | Data file or record → a `concept` it holds as a value: `path`, `line`, `text` (the value as written there) and `key`. A reference, not structure: it counts toward a node's size in the explorer. |
+| `implements` | Source file → each type declared at its top level (class, struct, interface, record, enum, delegate): the file implements that concept. |
+| `contains` | Document → its top-level sections; section → the sections under its heading (a `###` question in its `##` chapter); data file → its records; file or type → code in it that is a node (a referenced method sits in its class). |
 | `links_to` | A relative Markdown link or image from a section to a scanned file or asset: `path`, `line`, `text`. |
-| `mentions` | A section names a file stem, symbol or data key: `path`, `line`, `text` (the matched document text), `match`, `target_path`, `target_line`. |
+| `mentions` | A section names a file stem, symbol, data key or concept: `path`, `line`, `text` (the matched document text), `match`, `target_path`, `target_line`. |
 
 Matching normalizes names, so `roll_dice`, `rollDice` and `roll-dice` match "roll dice",
 "roll_dice" or "rolldice". Each match is classed, and a section keeps the strongest, then
@@ -516,6 +596,7 @@ earliest, occurrence of each term:
 | `code` | Inside backticks or a code fence | `` `DamageRules` `` |
 | `identifier` | Has the same word boundaries as the name | `LineOfSight`, `line-of-sight` |
 | `phrase` | Several prose words, none a stopword | "difficult terrain" → `DifficultTerrain` |
+| `word` | A lone prose word that is a `concept`'s name, in a section about it: the word is in the section's heading, or the section uses it 3 or more times | "Game Variant: Solo Play" → the concept Solo |
 | `weak` | A lone prose word, or a phrase with a stopword | "first" → `First()`; only with `--include-weak` |
 
 These are **candidate links**, not proof that code implements a rule. Review the

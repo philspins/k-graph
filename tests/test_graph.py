@@ -39,10 +39,14 @@ class GraphTests(unittest.TestCase):
         nodes = graph.graph.nodes
         triplets = graph.graph.get_triplets()
         self.assertIn("symbol:src/combat.py:1:roll_dice", nodes)
-        self.assertIn("symbol:data/combat.json:2:combat_damage", nodes)
+        # A data file's keys are not nodes: a document naming one links to the file, citing the key.
+        self.assertFalse(any(node_id.startswith("symbol:data/") for node_id in nodes))
+        self.assertEqual(nodes["file:data/combat.json"].properties["facts"], "combat_damage=2")
         mentions = [edge for _, edge, _ in triplets if edge.label == "mentions"]
         self.assertTrue(any(edge.target_id == "symbol:src/combat.py:1:roll_dice" for edge in mentions))
-        self.assertTrue(any(edge.target_id == "symbol:data/combat.json:2:combat_damage" for edge in mentions))
+        to_data = next(edge for edge in mentions if edge.target_id == "file:data/combat.json")
+        self.assertEqual((to_data.properties["key"], to_data.properties["key_line"], to_data.properties["target_line"]),
+                         ("combat_damage", 2, 1))
         self.assertTrue(any(edge.label == "links_to" and edge.target_id == "file:data/combat.json"
                             for _, edge, _ in triplets))
         for node in nodes.values():
@@ -55,7 +59,7 @@ class GraphTests(unittest.TestCase):
             self.assertIn(evidence["text"], line)
             self.assertTrue((self.root / evidence["target_path"]).is_file())
             target = nodes[edge.target_id]
-            if target.label in {"symbol", "data_key"}:
+            if target.label == "symbol":
                 target_lines = (self.root / evidence["target_path"]).read_text(encoding="utf-8").splitlines()
                 self.assertIn(target.properties["name"], "\n".join(
                     target_lines[target.properties["start_line"] - 1:target.properties["end_line"]]
@@ -103,7 +107,7 @@ class GraphTests(unittest.TestCase):
                             and target.id == "symbol:src/DamageResolver.cs:1:DamageResolver"
                             and edge.label == "mentions" for source, edge, target in triplets))
         self.assertTrue(any(source.id == "section:docs/planning.md:1"
-                            and target.id == "symbol:data/rules.yaml:1:combat_damage"
+                            and target.id == "file:data/rules.yaml"
                             and edge.label == "mentions" for source, edge, target in triplets))
 
     def test_walks_repository_without_git_executable(self):
@@ -171,13 +175,13 @@ class GraphTests(unittest.TestCase):
         self.write("docs/rules.md", "# Monsters\nRoll `initiative`, then apply `elite_health`.\n")
         graph, report = generate(self.root, max_target_files=5)
         targets = {target for _, target in self.mentions(graph)}
-        self.assertFalse(any(target.endswith(":initiative") for target in targets))
+        self.assertFalse(any(target.startswith("file:data/monster") for target in targets))
         self.assertEqual(report.ambiguous_terms["initiative"], {"data_key": 7})
-        # Only the first definition per file is linked.
-        self.assertEqual([t for t in targets if t.endswith(":elite_health")],
-                         ["symbol:data/one.json:1:elite_health"])
+        # Only the first definition per file is cited.
+        found = [props for (_, target), props in self.mentions(graph).items() if target == "file:data/one.json"]
+        self.assertEqual([(props["key"], props["key_line"]) for props in found], [("elite_health", 1)])
         graph, report = generate(self.root, max_target_files=10)
-        self.assertEqual(len([t for _, t in self.mentions(graph) if t.endswith(":initiative")]), 7)
+        self.assertEqual(len([t for _, t in self.mentions(graph) if t.startswith("file:data/monster")]), 7)
 
     def test_link_destinations_and_urls_are_not_mentions(self):
         self.write("src/ScenarioSetup.cs", "class ScenarioSetup {}\n")
@@ -205,13 +209,125 @@ class GraphTests(unittest.TestCase):
         self.write("src/Types.cs", "enum Condition { Poison, Wound }\nstruct HexCoord {}\n"
                                    "record MoveFigure(int Id);\ndelegate void OnDamage();\n")
         nodes = build_graph(self.root).graph.nodes
-        for line, name in [(1, "Condition"), (1, "Poison"), (2, "HexCoord"), (3, "MoveFigure"), (4, "OnDamage")]:
+        for line, name in [(1, "Condition"), (2, "HexCoord"), (3, "MoveFigure"), (4, "OnDamage")]:
             self.assertIn(f"symbol:src/Types.cs:{line}:{name}", nodes)
+        # An enum member no document refers to is one of the enum's members, not a node.
+        self.assertNotIn("symbol:src/Types.cs:1:Poison", nodes)
+        self.assertEqual(nodes["symbol:src/Types.cs:1:Condition"].properties["members"], "Poison; Wound")
+
+    def test_section_titles_drop_outline_numbering_and_keep_ids(self):
+        self.write("docs/numbered.md", "# 4. Scenario Setup\n## 4.1 Setup procedure\n## Step 2 — Determining initiative\n"
+                                       "## Appendix E: treasure index\n## D-112: A minimal item ledger\n## 3 ways to win\n## 12.\n")
+        graph = build_graph(self.root)
+        sections = [graph.graph.nodes[f"section:docs/numbered.md:{line}"].properties for line in range(1, 8)]
+        self.assertEqual([(props["title"], props.get("number")) for props in sections], [
+            ("Scenario Setup", "4"), ("Setup procedure", "4.1"), ("Determining initiative", "Step 2"),
+            ("Treasure index", "Appendix E"),
+            ("D-112 — A minimal item ledger", None),  # an ID the text is known by is not numbering; no colons
+            ("3 ways to win", None), ("Section 12", "12")])
+        self.assertTrue(sections[1]["text"].startswith("## 4.1 Setup procedure"))  # the heading itself is kept
+        self.assertEqual(verify_graph(graph, self.root), [])
+
+    def test_a_value_that_data_shares_is_a_concept_documents_link_to(self):
+        for number in (1, 2, 3):
+            self.write(f"data/scenarios/solo{number}.json", json.dumps(
+                {"index": str(number), "name": f"Crypt {number}", "group": "solo", "level": 2, "initial": True,
+                 "region": "north" if number < 3 else "south"}, indent=2))
+        self.write("data/deck.json", json.dumps({"cards": [
+            {"name": "Stab", "type": "inox-archer"}, {"name": "Jab", "type": "inox-archer"},
+            {"name": "Slash", "type": "Inox-Archer"}]}, indent=2))
+        self.write("docs/variants.md", "# Game Variant: Solo Play\nPlay alone.\n"
+                                       "## Passing\nA solo game is mentioned once.\n"
+                                       "## Often\nSolo here, solo there, solo everywhere.\n"
+                                       "## Archers\nThe inox archer shoots.\n")
+        graph = build_graph(self.root)
+        nodes = graph.graph.nodes
+        concepts = {node.properties["name"]: node for node in nodes.values() if node.label == "concept"}
+        # Shared by three files or records; not a number, a flag, a name, or a value only two share.
+        self.assertEqual(set(concepts), {"Solo", "Inox archer"})
+        solo = concepts["Solo"]
+        self.assertEqual((solo.id, solo.properties["path"], solo.properties["start_line"], solo.properties["keys"],
+                          solo.properties["shared_by"]), ("concept:solo", "data/scenarios/solo1.json", 4, "group", 3))
+        edges = list(graph.graph.relations.values())
+        holders = {edge.source_id: edge.properties for edge in edges
+                   if edge.label == "has_value" and edge.target_id == "concept:solo"}
+        self.assertEqual(set(holders), {f"file:data/scenarios/solo{number}.json" for number in (1, 2, 3)})
+        self.assertEqual(holders["file:data/scenarios/solo2.json"],
+                         {"path": "data/scenarios/solo2.json", "line": 4, "text": "solo", "key": "group"})
+        # Records hold a value too, however it is capitalised.
+        self.assertEqual(sum(edge.label == "has_value" and edge.target_id == "concept:inox-archer" for edge in edges), 3)
+        # A section whose heading has the word, or that uses it several times, refers to the concept;
+        # one passing use does not. A phrase links as any other name does.
+        mentions = {(edge.source_id, edge.target_id): edge.properties["match"] for edge in edges if edge.label == "mentions"}
+        self.assertEqual({source.rsplit(":", 1)[1]: match for (source, target), match in mentions.items()
+                          if target == "concept:solo"}, {"1": "word", "5": "word"})
+        self.assertEqual(mentions["section:docs/variants.md:7", "concept:inox-archer"], "phrase")
+        self.assertEqual(verify_graph(graph, self.root), [])
+
+    def test_files_named_by_a_number_get_a_title(self):
+        self.write("data/scenarios/44.json", json.dumps({"index": "44", "name": "Tribal Assault", "rooms": [1, 2]}))
+        self.write("data/scenarios/45.json", json.dumps({"index": "45"}))
+        self.write("data/scenarios/solo.yml", "name: 'Plagued Crypt:'\ngroup: solo\n")
+        self.write("docs/notes/12.md", "# Scenario 47:\nText\n")
+        nodes = build_graph(self.root).graph.nodes
+        titles = {path: nodes[f"file:{path}"].properties.get("title") for path in
+                  ("data/scenarios/44.json", "data/scenarios/45.json", "data/scenarios/solo.yml", "docs/notes/12.md")}
+        self.assertEqual(titles, {"data/scenarios/44.json": "Tribal Assault", "data/scenarios/45.json": "Scenario 45",
+                                  "data/scenarios/solo.yml": "Plagued Crypt", "docs/notes/12.md": "Note 12"})
+        self.assertEqual(nodes["section:docs/notes/12.md:1"].properties["title"], "Scenario 47")
+        self.assertNotIn("title", nodes["file:src/combat.py"].properties)  # a name that says what it is
+
+    def test_sections_are_contained_in_the_heading_they_are_under(self):
+        self.write("docs/faq.md", "Preface\n# FAQ\n## Player rules\n### Can I rest?\n### Can I loot?\n"
+                                  "## Monsters\n### Do monsters loot?\n# Errata\n")
+        graph = build_graph(self.root).graph
+        holder = {edge.target_id: edge.source_id for edge in graph.relations.values()
+                  if edge.label == "contains" and edge.target_id.startswith("section:docs/faq.md:")}
+        self.assertEqual({int(target.rsplit(":", 1)[1]): source.rsplit(":", 1)[-1] for target, source in holder.items()},
+                         {1: "docs/faq.md", 2: "docs/faq.md", 3: "2", 4: "3", 5: "3", 6: "2", 7: "6", 8: "docs/faq.md"})
+
+    def test_array_elements_of_data_files_are_records_with_their_values(self):
+        self.write("data/deck.json", json.dumps({"name": "mindthief", "abilities": [
+            {"name": "Frost Fang", "cardId": 7, "level": 1,
+             "actions": [{"type": "attack", "value": 2, "subActions": [{"type": "range", "value": 3}]}]},
+            {"name": "Mend", "cardId": 8, "actions": [{"type": "heal", "value": "x" * 50}]},
+            {"level": 2, "health": 9}, {"name": "12", "level": 3}]}, indent=2))
+        graph = build_graph(self.root)
+        nodes = graph.graph.nodes
+        records = {node.properties["name"]: node for node in nodes.values() if node.label == "data_record"}
+        # Only an element the data names is a record; an unnamed one is part of the file.
+        self.assertEqual(set(records), {"Frost Fang", "Mend"})
+        card = records["Frost Fang"]
+        self.assertEqual((card.id, card.properties["collection"]), ("record:data/deck.json:4", "abilities"))
+        self.assertEqual(card.properties["facts"],
+                         "name=Frost Fang; cardId=7; level=1; type=attack; type=range; value=2; value=3")
+        self.assertEqual(records["Mend"].properties["facts"], "name=Mend; cardId=8; type=heal")  # a long value is prose
+        # Keys are not nodes; the values outside the records are the file's own facts.
+        self.assertFalse(any(node.label == "data_key" or node.id.startswith("symbol:data/") for node in nodes.values()))
+        self.assertEqual(nodes["file:data/deck.json"].properties["facts"], "name=mindthief; name=12; level=2; level=3; health=9")
+        contained = {edge.target_id for _, edge, _ in graph.graph.get_triplets()
+                     if edge.label == "contains" and edge.source_id == "file:data/deck.json"}
+        self.assertIn(card.id, contained)
+        self.assertEqual(verify_graph(graph, self.root), [])
+
+    def test_records_on_one_line_and_in_yaml(self):
+        self.write("data/rows.json", '[{"name": "One"}, {"title": "Two"}, {"id": 3}, [4]]\n')
+        self.write("flow.yml", "steps:\n  - name: Checkout\n    uses: actions/checkout@v4\n  - run: echo\n")
+        graph = build_graph(self.root)
+        nodes = graph.graph.nodes
+        self.assertEqual(nodes["record:data/rows.json:1"].properties["name"], "One")
+        self.assertEqual(nodes["record:data/rows.json:1:2"].properties["name"], "Two")
+        self.assertNotIn("record:data/rows.json:1:3", nodes)
+        self.assertEqual(nodes["file:data/rows.json"].properties["facts"], "id=3")
+        self.assertEqual(nodes["record:flow.yml:2"].properties["facts"], "name=Checkout; uses=actions/checkout@v4")
+        self.assertNotIn("record:flow.yml:4", nodes)
+        self.assertEqual(nodes["file:flow.yml"].properties["facts"], "run=echo")
+        self.assertEqual(verify_graph(graph, self.root), [])
 
     def test_yaml_blocks_at_end_of_file_stay_inside_the_file(self):
-        self.write("ci.yml", "jobs:\n  build:\n    steps:\n      - run: echo\n")
+        self.write("ci.yml", "jobs:\n  build:\n    steps:\n      - name: Test\n        run: echo\n")
         graph = build_graph(self.root)
-        self.assertEqual(graph.graph.nodes["symbol:ci.yml:1:jobs"].properties["end_line"], 4)
+        self.assertEqual(graph.graph.nodes["record:ci.yml:4"].properties["end_line"], 5)
         self.assertEqual(verify_graph(graph, self.root), [])
 
     def test_exclude_patterns_skip_paths(self):
@@ -281,7 +397,8 @@ class GraphTests(unittest.TestCase):
         started = time.perf_counter()
         graph = build_graph(self.root)
         self.assertLess(time.perf_counter() - started, 30)
-        self.assertEqual(len([1 for _, t in self.mentions(graph) if "rule_key_" in t]), 1500)
+        self.assertEqual(len([1 for props in self.mentions(graph).values()
+                              if props.get("key", "").startswith("rule_key_")]), 1500)
 
     def test_qualified_names_link_members_even_when_the_member_name_is_ambiguous(self):
         for number in range(7):
@@ -295,7 +412,8 @@ class GraphTests(unittest.TestCase):
                  if source == "section:docs/plan.md:1"}
         self.assertEqual(found["symbol:src/DamageRules.cs:2:Apply"]["match"], "qualified")
         self.assertEqual(found["symbol:src/DamageRules.cs:2:Apply"]["text"], "DamageRules.Apply")
-        self.assertEqual(found["symbol:data/scenario.json:2:startingHexes"]["text"], "monster.startingHexes")
+        self.assertEqual(found["file:data/scenario.json"]["text"], "monster.startingHexes")
+        self.assertEqual(found["file:data/scenario.json"]["key"], "startingHexes")
         self.assertFalse(any(target.startswith("symbol:src/Rules") for target in found))
         self.assertEqual(verify_graph(graph, self.root), [])
         edge = next(edge for _, edge, _ in graph.graph.get_triplets()
@@ -317,7 +435,6 @@ class GraphTests(unittest.TestCase):
         self.assertEqual({nodes[i].properties["category"] for i in [
             "file:docs/monsters.md", "section:docs/monsters.md:1", "file:src/combat.py",
             "symbol:src/combat.py:1:roll_dice", "file:data/combat.json"]}, {"doc", "code", "data"})
-        self.assertEqual(nodes["symbol:data/combat.json:2:combat_damage"].properties["category"], "data")
         self.assertTrue(any(edge.label == "links_to" and edge.target_id == "file:art/Flame%20Demon.png"
                             for _, edge, _ in graph.graph.get_triplets()))
         self.assertEqual(verify_graph(graph, self.root), [])

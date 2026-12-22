@@ -90,6 +90,15 @@
   svg { width: 100%; height: auto; display: block; }
   svg .n { cursor: pointer; }
   svg text { font-size: 10px; fill: var(--text); pointer-events: none; }
+  svg.hood text { font-size: 11px; }
+  svg.hood .edge { stroke: var(--muted); opacity: .55; }
+  svg.hood .edge.mentions { opacity: .9; }
+  svg.hood .head { fill: var(--muted); }
+  svg.hood .edge-label { font: 9px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+  svg.hood .ring { fill: none; stroke: var(--muted); stroke-dasharray: 2 2; opacity: .8; }
+  svg.hood .child { fill: var(--muted); }
+  svg.hood .held { font-size: 9px; fill: var(--muted); }
+  svg.hood .self { font-weight: 600; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
   pre { margin: 0; font: 12px/1.5 var(--mono); overflow: auto; max-height: 360px; }
   pre .ln { color: var(--muted); user-select: none; display: inline-block; width: 4.5em; text-align: right; padding-right: 1em; }
   pre .hit { background: var(--hl); box-shadow: inset 3px 0 var(--accent); }
@@ -125,6 +134,8 @@
         <option value="document">Documents</option>
         <option value="symbol">Code symbols</option>
         <option value="file">Code and data files</option>
+        <option value="concept">Concepts</option>
+        <option value="data_record">Data records</option>
         <option value="data_key">Data keys</option>
         <option value="asset">Artwork and assets</option>
       </select>
@@ -136,7 +147,7 @@
   <section id="home">
     <div id="graph"></div>
     <div class="toolbar">
-      <label title="Graph: the most-referenced nodes. Ontology: nodes grouped into domains, sub-domains and types">View <select id="view"><option value="ontology">Ontology</option><option value="graph">Graph</option></select></label>
+      <label title="Graph: the most-referenced nodes. Ontology: nodes grouped by concept into domains, sub-domains and subjects">View <select id="view"><option value="ontology">Ontology</option><option value="graph">Graph</option></select></label>
       <label>Nodes <select id="limit"><option>100</option><option selected>300</option><option>600</option><option>1000</option><option>2000</option></select></label>
       <label class="graph-only">Layout <select id="layout"><option value="" selected>Free</option><option value="lr">Layered: documents → targets</option></select></label>
       <label class="graph-only" title="File-to-section and file-to-symbol edges; these can form cycles, so they use the free layout"><input type="checkbox" id="contains"> Contains edges</label>
@@ -178,7 +189,7 @@ function el(tag, attrs = {}, ...children) {
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const api = (path, params) => fetch(path + "?" + new URLSearchParams(params)).then((r) => r.ok ? r.json() : null);
 const CATEGORIES = { doc: "Docs", code: "Code", data: "Data", asset: "Assets" };
-const LABELS = { section: "section", document: "document", symbol: "symbol", data_key: "data key", file: "file", asset: "asset" };
+const LABELS = { section: "section", document: "document", symbol: "symbol", concept: "concept", data_record: "data record", data_key: "data key", file: "file", asset: "asset" };
 const badge = (n) => el("span", { class: "badge " + (n.category || "") }, LABELS[n.label] || n.label);
 const lineRange = (n) => !n.start_line ? "" : n.start_line === n.end_line ? `:${n.start_line}` : `:${n.start_line}-${n.end_line}`;
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
@@ -233,8 +244,15 @@ async function search() {
 }
 
 async function openFromList(id) {
-  // On the graph page, show the node there (zoomed in, to find it); elsewhere, open its detail page.
-  if (location.hash || !graph) { location.hash = encodeURIComponent(id); return; }
+  // Select in place: the node is shown on the graph (zoomed in, to find it), with its details in the
+  // side pane. If a details page is open, go back to the graph first; the details page itself is
+  // only opened from the side pane's link.
+  if (location.hash) {
+    history.pushState(null, "", location.pathname + location.search);
+    home.hidden = false; $("#detail").hidden = true;
+    if (graph) graph.resumeAnimation();
+  }
+  if (!graph) await loadGraph();
   if (view === "ontology" && !(ontoLevel === "entity" && graphNodes.has(id))) {
     // Show the entities of the node's sub-domain, then the node among them.
     const node = await api("/api/node", { id });
@@ -256,7 +274,11 @@ const labelOf = (n) => {
 };
 // Label boxes drawn this frame, in graph coordinates. claimLabel reserves a box unless it
 // overlaps one already reserved; a forced label is always drawn.
-let nodeLabelBoxes = [];
+let nodeLabelBoxes = [], linkLabelBoxes = [];
+// What an edge says: its kind, and for a mention how the name was matched in the text.
+const LINK_CURVE = 0.14;  // a slight bend, so edges between the same pair or along one line stay apart
+const edgeLabel = (l) => l.label === "mentions" ? "mentions" + (l.match ? " · " + l.match : "")
+  : l.label === "links_to" ? "links to" : l.label ?? "";
 function claimLabel(boxes, x, y, w, h, force = false) {
   const pad = h * 0.15;
   const hit = boxes.some((b) => x < b.x + b.w + pad && b.x < x + w + pad && y < b.y + b.h && b.y < y + h);
@@ -264,12 +286,63 @@ function claimLabel(boxes, x, y, w, h, force = false) {
   boxes.push({ x, y, w, h });
   return true;
 }
+// ---------- Previews of the level below ----------
+// Each item in the ontology view has small dots around it for what it holds one level down (its
+// biggest sub-items, or its most-referenced entities), named once you zoom in. Clicking a dot
+// opens that sub-item.
+function previewDots(n) {
+  const kids = n.children ?? [], slots = kids.length + (n.more ? 1 : 0), distance = radiusOf(n) + SAT_GAP;
+  return kids.map((child, i) => {
+    const angle = -Math.PI / 2 + (i + 0.5) * 2 * Math.PI / slots;
+    return { child, angle, x: n.x + distance * Math.cos(angle), y: n.y + distance * Math.sin(angle),
+      r: Math.min(4.5, 1.6 + 0.8 * Math.log2(1 + (child.count || 1))) };
+  });
+}
+function drawPreview(n, ctx, scale) {
+  const dots = previewDots(n), color = colorOf(n.category), muted = css.getPropertyValue("--muted").trim();
+  const size = 9 / scale;
+  ctx.font = `${size}px system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+  for (const { child, angle, x, y, r } of dots) {
+    ctx.globalAlpha = 0.4; ctx.strokeStyle = color; ctx.lineWidth = 0.6 / scale;
+    ctx.beginPath(); ctx.moveTo(n.x + radiusOf(n) * Math.cos(angle), n.y + radiusOf(n) * Math.sin(angle)); ctx.lineTo(x, y); ctx.stroke();
+    ctx.globalAlpha = 0.75; ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (scale < 1.2) continue;
+    const text = child.name.length > 24 ? child.name.slice(0, 23) + "…" : child.name, c = Math.cos(angle);
+    const width = ctx.measureText(text).width, gap = r + 2 / scale;
+    const left = c > 0.3 ? x + gap : c < -0.3 ? x - gap - width : x - width / 2;
+    const top = Math.abs(c) <= 0.3 ? y + (Math.sin(angle) > 0 ? gap + size / 2 : -gap - size / 2) : y;
+    if (!claimLabel(nodeLabelBoxes, left, top - size / 2, width, size)) continue;
+    ctx.textAlign = "left"; ctx.fillStyle = muted;
+    ctx.fillText(text, left, top);
+  }
+  if (n.more && scale >= 1.2) {
+    const angle = -Math.PI / 2 + (dots.length + 0.5) * 2 * Math.PI / (dots.length + 1), d = radiusOf(n) + SAT_GAP;
+    ctx.textAlign = "center"; ctx.fillStyle = muted;
+    ctx.fillText(`+${n.more.toLocaleString()}`, n.x + d * Math.cos(angle), n.y + d * Math.sin(angle));
+  }
+}
+// The preview dot under a click, if any.
+function dotAt(n, event) {
+  if (!event || !graph) return null;
+  const p = graph.screen2GraphCoords(event.offsetX, event.offsetY), reach = 3 / graph.zoom();
+  return previewDots(n).find((d) => Math.hypot(d.x - p.x, d.y - p.y) <= d.r + reach) ?? null;
+}
+function openChild(child) {
+  if (child.level === "entity") openFromList(child.id);
+  else showLevel(levelBelow(child), child.id);
+}
+
 // Half the width a node's label takes at zoom 1, for spacing ontology items apart.
-const footprint = (n) => Math.max(radiusOf(n), labelOf(n).length * 3.1);
+const SAT_GAP = 11;  // distance from an item's edge to the dots previewing what it holds
+const ringOf = (n) => n.aggregate && n.children?.length ? SAT_GAP + 6 : 0;
+const footprint = (n) => Math.max(radiusOf(n) + ringOf(n), labelOf(n).length * 3.1);
 const NODE_SIZE = 1.3;
 let graph = null, graphNodes = new Map(), selectedId = null, highlight = new Set();
 const home = $("#home");
-// An ontology item (domain, sub-domain, type) is sized by its entity count on a log scale.
+// An ontology item (domain, sub-domain, subject) is sized by its entity count on a log scale.
 const nodeVal = (n) => n.aggregate ? ((5 + 2 * Math.log2(1 + n.count)) / NODE_SIZE) ** 2 : 1 + n.degree;
 const radiusOf = (n) => Math.sqrt(nodeVal(n)) * NODE_SIZE;
 const tooltip = (n) => n.aggregate
@@ -287,7 +360,11 @@ function ensureGraph() {
     .nodeColor((n) => (!highlight.size || highlight.has(n.id)) ? colorOf(n.category) : css.getPropertyValue("--line").trim())
     .nodeLabel(tooltip)
     .nodeCanvasObjectMode(() => "after")
+    .nodePointerAreaPaint((n, color, ctx) => {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, radiusOf(n) + ringOf(n), 0, 2 * Math.PI); ctx.fill();
+    })
     .nodeCanvasObject((n, ctx, scale) => {
+      if (n.aggregate && n.children?.length) drawPreview(n, ctx, scale);
       const big = n.degree >= labelThreshold;
       const marked = n.id === selectedId || (highlight.size && highlight.has(n.id));
       if (!big && scale < 2.5 && !marked) return;
@@ -307,15 +384,40 @@ function ensureGraph() {
     })
     .linkWidth((l) => (l.weight ? Math.min(6, 0.4 + Math.log2(l.weight)) : 0.6) +
       (highlight.size && highlight.has(l.source.id) && highlight.has(l.target.id) ? 0.9 : 0))
+    .linkCanvasObjectMode(() => "after")
+    .linkCanvasObject((l, ctx, scale) => {
+      // Labels: always on the selected node's edges, on every edge once zoomed in. Ontology summaries
+      // between groups carry counts, not kinds, so they have none.
+      const s = l.source, t = l.target;
+      if (l.weight || s?.x === undefined || t?.x === undefined) return;
+      const mine = selectedId && (s.id === selectedId || t.id === selectedId);
+      if (!mine && scale < 3) return;
+      const text = edgeLabel(l), size = 9 / scale;
+      ctx.font = `${size}px ui-monospace, Consolas, monospace`;
+      // The middle of the curve: the chord's midpoint pushed out by half the control point's offset.
+      const width = ctx.measureText(text).width + size;
+      const x = (s.x + t.x) / 2 + 0.5 * LINK_CURVE * (t.y - s.y), y = (s.y + t.y) / 2 - 0.5 * LINK_CURVE * (t.x - s.x);
+      if (!claimLabel(linkLabelBoxes, x - width / 2, y - size * 0.7, width, size * 1.4)) return;
+      ctx.globalAlpha = 0.9; ctx.fillStyle = css.getPropertyValue("--panel").trim();
+      ctx.fillRect(x - width / 2, y - size * 0.7, width, size * 1.4);
+      ctx.globalAlpha = 1; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = css.getPropertyValue(mine ? "--text" : "--muted").trim();
+      ctx.fillText(text, x, y);
+    })
+    .linkCurvature(() => LINK_CURVE)
     .linkDirectionalArrowLength(3)
     .linkDirectionalArrowRelPos(1)
     .dagLevelDistance(600)
     .onDagError(() => {})
-    .onNodeClick((n) => n.aggregate ? drill(n) : goTo(n.id, { center: false }))
+    .onNodeClick((n, event) => {
+      if (!n.aggregate) return goTo(n.id, { center: false });
+      const dot = dotAt(n, event);
+      if (dot) openChild(dot.child); else drill(n);
+    })
     .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; })
     .onBackgroundClick(() => clearSelection())
     .onZoom(zoomed)
-    .onRenderFramePre((ctx, scale) => { nodeLabelBoxes = []; drawHulls(ctx, scale, false); })
+    .onRenderFramePre((ctx, scale) => { nodeLabelBoxes = []; linkLabelBoxes = []; drawHulls(ctx, scale, false); })
     .onRenderFramePost((ctx, scale) => drawHulls(ctx, scale, true))
     .warmupTicks(120)
     .cooldownTicks(200);
@@ -342,6 +444,7 @@ async function loadGraph() {
   const g = ensureGraph();
   if (ontology) ontoLevel = data.level;  // the server shows the level above when there are no subjects
   graphNodes = new Map(data.nodes.map((n) => [n.id, n]));
+  structure = emptyStructure();  // a fresh set of nodes has none of the selected node's structure drawn
   const weights = data.nodes.map((n) => n.degree).sort((a, b) => b - a);
   labelThreshold = ontology && ontoLevel !== "entity" ? 0 : weights[Math.min(24, weights.length - 1)] ?? Infinity;
   for (const e of document.querySelectorAll(".graph-only")) e.hidden = ontology;
@@ -383,10 +486,10 @@ function zoomed({ k }) {
   else showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(ontoLevel) - 1], ontoScope);
 }
 
-// ---------- Ontology view: domains › sub-domains › types › entities ----------
+// ---------- Ontology view: domains › sub-domains › subjects › entities ----------
 // Ontology groups have titles above their outlines: leave room for them.
 const fitPadding = () => view === "ontology" ? 90 : 40;
-const LEVEL_NAMES = { domain: "Domains", subdomain: "Sub-domains", type: "Types", subject: "Subjects", entity: "Entities" };
+const LEVEL_NAMES = { domain: "Domains", subdomain: "Sub-domains", subject: "Subjects", entity: "Entities" };
 const LEVEL_ORDER = Object.keys(LEVEL_NAMES);
 // The ontology view is the default; a viewer who picked the graph view keeps it.
 let view = "ontology", ontoLevel = "domain", ontoScope = null, ontoCrumbs = [], anchors = new Map();
@@ -404,7 +507,8 @@ function showLevel(level, scope) {
 }
 // Open an item: show the level below it, scoped to it.
 function drill(n) { showLevel(levelBelow(n), n.id); }
-// The level below an item. A type that was not split into subjects goes straight to its entities.
+// The level below an item. A sub-domain or subject that was not split into subjects goes straight
+// to its entities.
 function levelBelow(item) {
   const level = item.label ?? item.level;
   if (level === "subject") return item.has_subjects ? "subject" : "entity";  // subjects nest
@@ -443,10 +547,10 @@ function packRows(radii, gap) {
   return { centres, radius };
 }
 
-// Each group (an item's parent, or an entity's type) gets an anchor. Groups are packed in rows
+// Each group (an item's parent, or an entity's innermost subject or sub-domain) gets an anchor. Groups are packed in rows
 // inside their outer group (the parent's parent), and the outer groups are packed in rows.
 const n0 = (list) => list[0]?.aggregate;
-const OUTER_PAD = 46;
+const OUTER_PAD = 90;  // room between a group's outline and the outline of the group that holds it
 function layoutGroups(nodes) {
   const groups = new Map(), outers = new Map();
   for (const n of nodes) {
@@ -463,10 +567,10 @@ function layoutGroups(nodes) {
     ? Math.sqrt(list.reduce((sum, n) => sum + (footprint(n) + 20) ** 2, 0)) * 1.4 + 24
     : Math.sqrt(list.reduce((sum, n) => sum + (radiusOf(n) + 10) ** 2, 0)) * 0.65 + 30;
   const inner = [...outers.entries()].map(([outer, keys]) => {
-    const packed = packRows(keys.map((key) => radiusOfGroup(groups.get(key))), 70);
+    const packed = packRows(keys.map((key) => radiusOfGroup(groups.get(key))), 110);
     return { outer, keys, packed, radius: packed.radius + (outer ? OUTER_PAD + 30 : 0) };
   });
-  const placed = packRows(inner.map((o) => o.radius), 160);
+  const placed = packRows(inner.map((o) => o.radius), 240);
   anchors = new Map();
   inner.forEach((o, i) => o.keys.forEach((key, j) => anchors.set(key, {
     x: placed.centres[i].x + o.packed.centres[j].x, y: placed.centres[i].y + o.packed.centres[j].y })));
@@ -476,7 +580,7 @@ function layoutGroups(nodes) {
   }
 }
 
-// Domains, sub-domains and types are few but large: keep their circles apart.
+// Domains, sub-domains and subjects are few but large: keep their circles apart.
 let collide = false;
 function collideForce() {
   let nodes = [];
@@ -604,7 +708,11 @@ let trail = [];
 // the current zoom. record: remember the previous node for Back.
 async function goTo(id, { center = true, zoomIn = false, record = true } = {}) {
   const from = selectedId;
-  if (!graphNodes.has(id) && !(await addToGraph(id, graphNodes.get(from)))) { showSide(id); return; }
+  if (!graphNodes.has(id)) {
+    const added = await addToGraph(id, graphNodes.get(from));
+    if (added === null) return;  // not a node of the graph (an image, a code file): its details were opened
+    if (!added) { showSide(id); return; }
+  }
   if (record && from && from !== id) trail.push(from);
   selectNode(id, center, zoomIn);
 }
@@ -613,21 +721,42 @@ function goBack() {
   if (id) goTo(id, { record: false });
 }
 
+// A graph node for a node from /api/node (or an edge's summary of one), placed beside `near`. In the
+// ontology view it joins the group of its innermost subject, or of its sub-domain (or `like`'s group,
+// for a summary with no placement); one
+// with no group yet is pinned where it starts.
+function makeNode(node, near, like, apart = false) {
+  // Placement is domain, sub-domain, then any subjects: the last item is the node's group, and the
+  // one before it holds that group.
+  const place = view === "ontology" ? node.ontology ?? [] : [];
+  const home = place.length > 1 ? place.at(-1) : undefined, outer = place.length > 1 ? place.at(-2) : undefined;
+  const group = home?.id ?? like?.group, anchor = anchors.get(group);
+  const angle = Math.random() * 2 * Math.PI;
+  let x = (anchor?.x ?? near?.x ?? 0) + 40 * Math.cos(angle), y = (anchor?.y ?? near?.y ?? 0) + 40 * Math.sin(angle);
+  if (apart && !anchor && view === "ontology" && like?.group != null) {
+    // A group with no place of its own (the holder of the selected node) goes clear above the
+    // selected node's group, so the two outlines do not overlap.
+    const mates = graph.graphData().nodes.filter((m) => m.group === like.group && m.y !== undefined);
+    if (mates.length) {
+      x = mates.reduce((sum, m) => sum + m.x, 0) / mates.length;
+      y = Math.min(...mates.map((m) => m.y)) - 300;
+    }
+  }
+  return { id: node.id, label: node.label, category: node.category, title: node.title, path: node.path, type: node.type,
+    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group,
+    group_title: home?.name ?? like?.group_title, outer: outer?.id ?? like?.outer, outer_title: outer?.name ?? like?.outer_title, x, y,
+    ...(anchor ? {} : { fx: x, fy: y }) };
+}
+
 // Add one node and its edges to nodes already shown; it is placed and pinned beside `near`.
 async function addToGraph(id, near) {
   const node = await api("/api/node", { id });
   if (!node || !graph) return false;
   if (graphNodes.has(id)) return true;
+  if (node.attached) { location.hash = encodeURIComponent(id); return null; }
   const contains = view !== "ontology" && $("#contains").checked;
-  const keep = (e) => graphNodes.has(e.node.id) && (contains || e.label !== "contains");
-  // In the ontology view a node joins its type's group; one with no group yet starts beside `near`.
-  const [, sub, type, subject] = view === "ontology" ? node.ontology ?? [] : [];
-  const home = subject ?? type, group = home?.id, anchor = anchors.get(group);
-  const angle = Math.random() * 2 * Math.PI;
-  const x = (anchor?.x ?? near?.x ?? 0) + 40 * Math.cos(angle), y = (anchor?.y ?? near?.y ?? 0) + 40 * Math.sin(angle);
-  const n = { id, label: node.label, category: node.category, title: node.title, path: node.path, type: node.type,
-    start_line: node.start_line, end_line: node.end_line, degree: node.degree, group, group_title: home?.name, outer: (subject ? type : sub)?.id, outer_title: (subject ? type : sub)?.name, x, y,
-    ...(anchor ? {} : { fx: x, fy: y }) };
+  const keep = (e) => graphNodes.has(e.node.id) && (contains || !STRUCTURE_LABELS.has(e.label));
+  const n = makeNode(node, near);
   const links = [
     ...node.outgoing.filter(keep).map((e) => ({ source: id, target: e.node.id, label: e.label, match: e.evidence.match })),
     ...node.incoming.filter(keep).map((e) => ({ source: e.node.id, target: id, label: e.label, match: e.evidence.match })),
@@ -638,14 +767,67 @@ async function addToGraph(id, near) {
   return true;
 }
 
-function selectNode(id, center, zoomIn = false) {
-  selectedId = id;
-  highlight = new Set([id]);
+// The structure around the selected node is drawn while it is selected: the file or document that
+// holds it (or the node itself, if it holds others), joined to what it holds by labelled `contains`
+// edges, like a hub with its spokes. What it added is removed when the selection moves elsewhere.
+const emptyStructure = () => ({ hub: null, members: new Set(), nodes: new Set(), links: [] });
+let structure = emptyStructure(), structureToken = 0;
+const STRUCTURE_LIMIT = 40;
+// Edges that say where a node is: a file implements a type of the code; a file or type contains the rest.
+const STRUCTURE_LABELS = new Set(["contains", "implements"]);
+function clearStructure() {
+  const gone = structure;
+  structure = emptyStructure();
+  structureToken++;
+  if (!graph || !(gone.nodes.size || gone.links.length)) return;
+  for (const id of gone.nodes) graphNodes.delete(id);
+  const data = graph.graphData(), links = new Set(gone.links);
+  graph.graphData({ nodes: data.nodes.filter((n) => !gone.nodes.has(n.id)), links: data.links.filter((l) => !links.has(l)) });
+}
+async function showStructure(id) {
+  const token = ++structureToken;
+  const node = await api("/api/node", { id });
+  if (!node || token !== structureToken) return;
+  const holds = (n) => n.outgoing.filter((e) => STRUCTURE_LABELS.has(e.label));
+  const parent = node.incoming.find((e) => STRUCTURE_LABELS.has(e.label));
+  let hub = node;
+  if (!holds(node).length && parent) hub = await api("/api/node", { id: parent.node.id });
+  if (!hub || token !== structureToken) return;
+  const kids = holds(hub);
+  if (!kids.length) return;
+  if (structure.hub === hub.id) return;  // already drawn: a click on one of its spokes
+  clearStructure();
+  structureToken = token;
+  const wanted = [...new Set([hub.id, id, ...kids.map((e) => e.node.id)])].slice(0, STRUCTURE_LIMIT + 2);
+  const summaries = new Map([[hub.id, hub], ...kids.map((e) => [e.node.id, e.node])]);
+  const like = graphNodes.get(id), near = like ?? graphNodes.get(hub.id);
+  const members = new Set(wanted), added = new Set(), fresh = [];
+  for (const wid of wanted) {
+    if (graphNodes.has(wid) || !summaries.has(wid)) continue;
+    const n = makeNode(summaries.get(wid), near, like, wid === hub.id);
+    graphNodes.set(wid, n); added.add(wid); fresh.push(n);
+  }
+  const links = kids.filter((e) => members.has(e.node.id)).map((e) => ({ source: hub.id, target: e.node.id, label: e.label, structure: true }));
+  const data = graph.graphData();
+  graph.graphData({ nodes: [...data.nodes, ...fresh], links: [...data.links, ...links] });
+  structure = { hub: hub.id, members, nodes: added, links: graph.graphData().links.filter((l) => l.structure) };
+  if (selectedId === id) { computeHighlight(); refreshGraph(); }
+}
+
+// The selected node and its neighbours stay bright; everything else is greyed out.
+function computeHighlight() {
+  highlight = new Set(selectedId ? [selectedId] : []);
+  if (!graph || !selectedId) return;
   for (const l of graph.graphData().links) {
     const s = l.source.id ?? l.source, t = l.target.id ?? l.target;
-    if (s === id) highlight.add(t);
-    if (t === id) highlight.add(s);
+    if (s === selectedId) highlight.add(t);
+    if (t === selectedId) highlight.add(s);
   }
+}
+function selectNode(id, center, zoomIn = false) {
+  selectedId = id;
+  if (!structure.members.has(id)) clearStructure();
+  computeHighlight();
   const n = graphNodes.get(id);
   if (center && n && n.x !== undefined) {
     graph.centerAt(n.x, n.y, 600);
@@ -653,10 +835,12 @@ function selectNode(id, center, zoomIn = false) {
   }
   refreshGraph();
   showSide(id);
+  showStructure(id);
   markActive();
 }
 function clearSelection() {
   selectedId = null; highlight = new Set(); trail = [];
+  clearStructure();
   $("#side").hidden = true;
   refreshGraph(); markActive();
 }
@@ -678,6 +862,10 @@ async function showSide(id) {
     ["Mentioned by", node.incoming.filter((e) => e.label === "mentions")],
     ["Links to", node.outgoing.filter((e) => e.label === "links_to")],
     ["Linked from", node.incoming.filter((e) => e.label === "links_to")],
+    ["Has value", node.outgoing.filter((e) => e.label === "has_value")],
+    ["Shared by", node.incoming.filter((e) => e.label === "has_value")],
+    ["Implemented by", node.incoming.filter((e) => e.label === "implements")],
+    ["Implements", node.outgoing.filter((e) => e.label === "implements")],
     ["Contained in", node.incoming.filter((e) => e.label === "contains")],
     ["Contains", node.outgoing.filter((e) => e.label === "contains")],
   ].filter(([, edges]) => edges.length);
@@ -706,15 +894,15 @@ function placement(node) {
   const parts = node.ontology.map((item) => view === "ontology"
     ? el("button", { class: "link", title: `Show ${item.name}`, onclick: () => showLevel(levelBelow(item), item.id) }, item.name)
     : item.name);
-  return el("div", { class: "placement", title: "Domain › sub-domain › type › subject" }, parts.flatMap((p, i) => i ? [" › ", p] : [p]));
+  return el("div", { class: "placement", title: "Domain › sub-domain › subject" }, parts.flatMap((p, i) => i ? [" › ", p] : [p]));
 }
 
 function connection(e) {
   const n = e.node, ev = e.evidence, inGraph = graphNodes.has(n.id);
   const check = ev.verified === undefined ? "" : ev.verified ? " ✓" : " ✗ stale";
-  return el("button", { class: "conn" + (inGraph ? "" : " absent"), title: inGraph ? "Show in the graph" : "Not in the current graph view: add it and show it",
+  return el("button", { class: "conn" + (inGraph ? "" : " absent"), title: inGraph ? "Show in the graph" : n.attached ? "Open its details" : "Not in the current graph view: add it and show it",
     onclick: () => goTo(n.id) },
-    el("div", { class: "t" }, badge(n), n.title, inGraph ? null : el("span", { class: "muted" }, " (not shown)")),
+    el("div", { class: "t" }, badge(n), n.title, inGraph ? null : el("span", { class: "muted" }, n.attached ? " (opens details)" : " (not shown)")),
     ev.text ? el("div", { class: "ev" }, `“${ev.text}”${ev.match ? " · " + ev.match : ""} · ${ev.path}:${ev.line}${check}`) : null);
 }
 
@@ -778,41 +966,79 @@ async function showSource(card, path, start, end, fallback) {
   if (hit) body.scrollTop = Math.max(0, hit.offsetTop - body.offsetTop - 40);
 }
 
+// The node in the middle and what it is connected to, drawn like the main graph: an arrow for each
+// connection, pointing the way the edge does and labelled with what it is; a neighbour sized by how
+// much refers to it, with a ring and the names of what it holds (a document's sections, a type's
+// members). Images and code files, which are not nodes of the main graph, are nodes here.
 function neighbourhood(node) {
   const seen = new Map();
-  for (const e of [...node.outgoing, ...node.incoming]) {
-    if (!seen.has(e.node.id)) seen.set(e.node.id, { ...e.node, edge: e.label });
-  }
-  const priority = { mentions: 0, links_to: 1, contains: 2 };
-  const others = [...seen.values()].sort((a, b) => priority[a.edge] - priority[b.edge] || b.degree - a.degree).slice(0, 28);
-  const size = 420, c = size / 2, r = size / 2 - 95;
+  const note = (e, out) => {
+    const known = seen.get(e.node.id);
+    if (known) { if (known.edge === e.label && known.out === out) known.times++; return; }
+    seen.set(e.node.id, { ...e.node, edge: e.label, out, times: 1 });
+  };
+  node.outgoing.forEach((e) => note(e, true));
+  node.incoming.forEach((e) => note(e, false));
+  const priority = { mentions: 0, has_value: 1, links_to: 1, implements: 2, contains: 3 };
+  const others = [...seen.values()].sort((a, b) => (priority[a.edge] ?? 4) - (priority[b.edge] ?? 4) || b.degree - a.degree).slice(0, 20);
+  const width = 560, height = 430, cx = width / 2, cy = height / 2, rx = 140, ry = 135, centre = 12;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
-  const make = (tag, attrs) => {
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.classList.add("hood");
+  const make = (tag, attrs, text) => {
     const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
     return n;
   };
+  const cut = (text, most) => (text.length > most ? text.slice(0, most - 1) + "…" : text);
+  const defs = make("defs", {});
+  const marker = make("marker", { id: "hood-arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+  marker.append(make("path", { d: "M0,1 L10,5 L0,9 z", class: "head" }));
+  defs.append(marker); svg.append(defs);
+  const edges = make("g", {}), labels = make("g", {}), dots = make("g", {});
+  svg.append(edges, dots, labels);
   others.forEach((o, i) => {
-    const a = (2 * Math.PI * i) / Math.max(others.length, 1) - Math.PI / 2;
-    o.x = c + r * Math.cos(a); o.y = c + r * Math.sin(a);
-    o.lx = c + (r + 10) * Math.cos(a); o.ly = c + (r + 10) * Math.sin(a) + 3;
-    o.anchor = Math.cos(a) > 0.2 ? "start" : Math.cos(a) < -0.2 ? "end" : "middle";
-    if (o.anchor === "middle") o.ly += Math.sin(a) > 0 ? 8 : -4;
-    svg.append(make("line", { x1: c, y1: c, x2: o.x, y2: o.y, style: `stroke: var(--line); stroke-width: ${o.edge === "mentions" ? 1.6 : 1}` }));
-  });
-  for (const o of others) {
+    const a = (2 * Math.PI * i) / Math.max(others.length, 1) - Math.PI / 2, cos = Math.cos(a), sin = Math.sin(a);
+    o.r = 5 + Math.min(10, 2 * Math.sqrt(o.degree || 0));  // size = references, as in the main graph
+    const held = o.child_count || 0, ring = held ? o.r + 6 : o.r;
+    o.x = cx + rx * cos; o.y = cy + ry * sin;
+    // The arrow runs between the two circles' edges, pointing from the source of the edge to its target.
+    const reach = Math.hypot(rx * cos, ry * sin), ux = (rx * cos) / reach, uy = (ry * sin) / reach;
+    const near = [cx + ux * (centre + 2), cy + uy * (centre + 2)], far = [o.x - ux * (ring + 2), o.y - uy * (ring + 2)];
+    const [from, to] = o.out ? [near, far] : [far, near];
+    edges.append(make("line", { x1: from[0], y1: from[1], x2: to[0], y2: to[1], class: "edge " + o.edge,
+      "stroke-width": Math.min(3.5, 1 + 0.6 * (o.times - 1)), "marker-end": "url(#hood-arrow)" }));
+    const name = o.edge.replaceAll("_", " ") + (o.times > 1 ? ` ×${o.times}` : "");
+    labels.append(make("text", { x: (near[0] + far[0]) / 2, y: (near[1] + far[1]) / 2 + 3, "text-anchor": "middle", class: "edge-label" }, name));
     const g = make("g", { class: "n" });
     g.addEventListener("click", () => (location.hash = encodeURIComponent(o.id)));
-    const title = make("title", {}); title.textContent = `${o.edge}: ${o.title} (${o.path})`;
-    g.append(title, make("circle", { cx: o.x, cy: o.y, r: 6, style: `fill: var(--${o.category})` }));
-    const t = make("text", { x: o.lx, y: o.ly, "text-anchor": o.anchor });
-    t.textContent = o.title.length > 16 ? o.title.slice(0, 15) + "…" : o.title;
-    g.append(t); svg.append(g);
-  }
-  svg.append(make("circle", { cx: c, cy: c, r: 10, style: `fill: var(--${node.category})` }));
+    const inside = held ? ` · holds ${held}: ${o.children.join(", ")}${held > o.children.length ? ", …" : ""}` : "";
+    g.append(make("title", {}, `${o.out ? "→" : "←"} ${name}: ${o.title} (${o.path}) · ${o.degree} reference${o.degree === 1 ? "" : "s"}${inside}`));
+    if (held) {
+      // What it holds: a ring around it with a dot for each (up to 8), as a group is drawn around its members.
+      g.append(make("circle", { cx: o.x, cy: o.y, r: ring, class: "ring" }));
+      const shown = Math.min(held, 8);
+      for (let k = 0; k < shown; k++) {
+        const b = (2 * Math.PI * k) / shown;
+        g.append(make("circle", { cx: o.x + ring * Math.cos(b), cy: o.y + ring * Math.sin(b), r: 1.8, class: "child" }));
+      }
+    }
+    g.append(make("circle", { cx: o.x, cy: o.y, r: o.r, style: `fill: var(--${o.category})` }));
+    const anchor = cos > 0.25 ? "start" : cos < -0.25 ? "end" : "middle";
+    const lx = o.x + (anchor === "start" ? ring + 5 : anchor === "end" ? -ring - 5 : 0);
+    let ly = o.y + 3;
+    if (anchor === "middle") ly = sin > 0 ? o.y + ring + 12 : o.y - ring - (held ? 16 : 6);
+    g.append(make("text", { x: lx, y: ly, "text-anchor": anchor }, cut(o.title, 20)));
+    if (held) g.append(make("text", { x: lx, y: ly + 11, "text-anchor": anchor, class: "held" },
+      cut(`${held}: ${o.children.join(", ")}${held > o.children.length ? ", …" : ""}`, 24)));
+    dots.append(g);
+  });
+  svg.append(make("circle", { cx, cy, r: centre, style: `fill: var(--${node.category})` }));
+  svg.append(make("text", { x: cx, y: cy + centre + 13, "text-anchor": "middle", class: "self" }, cut(node.title, 30)));
   const caption = el("p", { class: "muted" },
-    seen.size > others.length ? `Showing ${others.length} of ${seen.size} neighbours.` : `${seen.size} neighbours.`, " Click a node to open it.");
+    seen.size > others.length ? `Showing ${others.length} of ${seen.size} neighbours.` : `${seen.size} neighbours.`,
+    " Arrows point the way an edge does; a neighbour's size is how much refers to it, and a ring shows what it holds. Click one to open it.");
   return el("div", {}, svg, caption);
 }
 
@@ -822,6 +1048,10 @@ function edgeSections(node) {
     ["Mentioned by", node.incoming.filter((e) => e.label === "mentions"), true],
     ["Links to", node.outgoing.filter((e) => e.label === "links_to"), false],
     ["Linked from", node.incoming.filter((e) => e.label === "links_to"), false],
+    ["Has value", node.outgoing.filter((e) => e.label === "has_value"), false],
+    ["Shared by", node.incoming.filter((e) => e.label === "has_value"), false],
+    ["Implements", node.outgoing.filter((e) => e.label === "implements"), false],
+    ["Implemented by", node.incoming.filter((e) => e.label === "implements"), false],
     ["Contains", node.outgoing.filter((e) => e.label === "contains"), false],
     ["Contained in", node.incoming.filter((e) => e.label === "contains"), false],
   ].filter(([, edges]) => edges.length);
