@@ -150,6 +150,18 @@ class SuggestTests(unittest.TestCase):
         names = tuple(tree.items[item]["name"] for item in tree.placement["section:docs/rulebook/faq.md:4"])
         self.assertEqual(names, ("Design", "Rulebook", "Faq", "Resting", "Early"))
 
+    def test_both_prompts_carry_the_principles_for_groups(self):
+        nodes = sample_nodes()
+        base = "Design > Rulebook: ^docs/rulebook/\n"
+        ontology = Ontology(nodes, rules=parse_rules(base))
+        for prompt in (build_prompt(nodes), build_prompt(nodes, existing=base),
+                       divide_prompt(nodes, ontology, groups_to_divide(ontology, nodes))):
+            for said in ("Cover the whole domain", "a network, not a tree with one centre",
+                         "Balance description and function", "[isA]", "[partOf]", "[hasAttribute]", "[relatedTo]",
+                         "[dependentOn]", "[causes]", "[locatedIn]", "[occursAt]", "[derivedFrom]", "[opposes]",
+                         "has_value", "do not copy their names or regexes"):
+                self.assertIn(said, prompt)
+
     def test_only_the_groups_an_answer_divides_are_its_problem(self):
         nodes = sample_nodes()
         # The rules in place leave half of Faq in Other: an answer that adds lines elsewhere is not blamed for it.

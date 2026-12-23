@@ -208,7 +208,7 @@ for (const [key, name] of Object.entries(CATEGORIES)) {
   $("#cats").append(el("label", { class: "cat" }, box, el("span", { class: "dot", style: `background:${colorOf(key)}` }), name));
   $("#legend").append(el("span", {}, el("span", { class: "dot", style: `background:${colorOf(key)}` }), " ", name));
 }
-$("#legend").append(el("span", {}, "Size = references · drag nodes · scroll to zoom (in the ontology, zoom out to go up a level) · drag background to pan"));
+$("#legend").append(el("span", {}, "Size = references · drag nodes · scroll to zoom · drag background to pan"));
 const categoryParam = () => [...active].join(",") || "none";
 
 api("/api/stats", {}).then((s) => {
@@ -416,7 +416,6 @@ function ensureGraph() {
     })
     .onNodeDragEnd((n) => { n.fx = n.x; n.fy = n.y; })
     .onBackgroundClick(() => clearSelection())
-    .onZoom(zoomed)
     .onRenderFramePre((ctx, scale) => { nodeLabelBoxes = []; linkLabelBoxes = []; drawHulls(ctx, scale, false); })
     .onRenderFramePost((ctx, scale) => drawHulls(ctx, scale, true))
     .warmupTicks(120)
@@ -457,7 +456,7 @@ async function loadGraph() {
   collide = ontology && ontoLevel !== "entity";
   $("#layout").disabled = contains;
   g.dagMode(contains || ontology ? null : $("#layout").value || null);
-  fitted = false; fitZoom = null;
+  fitted = false;
   g.onEngineStop(() => { if (!fitted) { fitted = true; fitView(400, token); } });
   g.graphData({ nodes: data.nodes, links: data.links });
   setTimeout(() => { if (!fitted && token === loadToken) fitView(0, token); }, 300);
@@ -469,21 +468,29 @@ async function loadGraph() {
 for (const id of ["#limit", "#layout", "#contains"]) $(id).addEventListener("change", loadGraph);
 $("#fit").addEventListener("click", () => graph && fitView(400, loadToken));
 
-// Fit the view, then remember the zoom it settled at: zooming out well past it climbs a level.
-let fitZoom = null;
+// Fit the view. Zooming never changes the ontology level: only the trail and the level bar do.
+// In the ontology view the fit takes in the outlines and their titles, not just the nodes, and
+// keeps them clear of the toolbar and level bar above and the legend below.
 function fitView(ms, token) {
-  fitZoom = null;
-  graph.zoomToFit(ms, fitPadding());
-  setTimeout(() => { if (token === loadToken) fitZoom = graph.zoom(); }, ms + 60);
-}
-// In the ontology view, zooming out to under half the fitted zoom shows the level above, with
-// the current scope among its siblings (the server widens the scope), up to the domains.
-function zoomed({ k }) {
-  if (view !== "ontology" || ontoLevel === "domain" || !fitZoom || k >= fitZoom * 0.5) return;
-  fitZoom = null;
-  // Inside a subject, up one level is the subject's siblings: its parent's sub-subjects.
-  if (ontoLevel === "subject" && ontoCrumbs.length > 1 && ontoCrumbs.at(-1).level === "subject") showLevel("subject", ontoCrumbs.at(-2).id);
-  else showLevel(LEVEL_ORDER[LEVEL_ORDER.indexOf(ontoLevel) - 1], ontoScope);
+  if (token !== loadToken) return;
+  const nodes = graph.graphData().nodes.filter((n) => n.x !== undefined);
+  if (view !== "ontology" || !nodes.length) return graph.zoomToFit(ms, fitPadding());
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, layers = 0;
+  for (const n of nodes) {
+    // Labels run across: an item reaches sideways by its label, down by its ring and one line.
+    const around = GROUP_PAD + (n.outer ? OUTER_PAD : 0);
+    const across = (n.aggregate ? footprint(n) : radiusOf(n)) + around;
+    const down = (n.aggregate ? radiusOf(n) + ringOf(n) + 16 : radiusOf(n)) + around;
+    minX = Math.min(minX, n.x - across); maxX = Math.max(maxX, n.x + across);
+    minY = Math.min(minY, n.y - down); maxY = Math.max(maxY, n.y + down);
+    layers = Math.max(layers, (n.group != null) + (n.outer != null));
+  }
+  const W = graph.width(), H = graph.height(), side = 30, top = 100 + 24 * layers, bottom = 50;
+  const w = Math.max(maxX - minX, 1), h = Math.max(maxY - minY, 1);
+  const k = Math.min((W - 2 * side) / w, (H - top - bottom) / h, 4);
+  const cy = minY - (top + (H - top - bottom - h * k) / 2 - H / 2) / k;
+  graph.centerAt((minX + maxX) / 2, cy, ms);
+  graph.zoom(k, ms);
 }
 
 // ---------- Ontology view: domains › sub-domains › subjects › entities ----------
@@ -550,7 +557,8 @@ function packRows(radii, gap) {
 // Each group (an item's parent, or an entity's innermost subject or sub-domain) gets an anchor. Groups are packed in rows
 // inside their outer group (the parent's parent), and the outer groups are packed in rows.
 const n0 = (list) => list[0]?.aggregate;
-const OUTER_PAD = 90;  // room between a group's outline and the outline of the group that holds it
+const GROUP_PAD = 14;  // room between a group's nodes and its outline
+const OUTER_PAD = 30;  // room between a group's outline and the outline of the group that holds it
 function layoutGroups(nodes) {
   const groups = new Map(), outers = new Map();
   for (const n of nodes) {
@@ -567,10 +575,11 @@ function layoutGroups(nodes) {
     ? Math.sqrt(list.reduce((sum, n) => sum + (footprint(n) + 20) ** 2, 0)) * 1.4 + 24
     : Math.sqrt(list.reduce((sum, n) => sum + (radiusOf(n) + 10) ** 2, 0)) * 0.65 + 30;
   const inner = [...outers.entries()].map(([outer, keys]) => {
-    const packed = packRows(keys.map((key) => radiusOfGroup(groups.get(key))), 110);
-    return { outer, keys, packed, radius: packed.radius + (outer ? OUTER_PAD + 30 : 0) };
+    // Gaps leave room for each group's title above its outline.
+    const packed = packRows(keys.map((key) => radiusOfGroup(groups.get(key))), 50);
+    return { outer, keys, packed, radius: packed.radius + (outer ? GROUP_PAD + OUTER_PAD : 0) };
   });
-  const placed = packRows(inner.map((o) => o.radius), 240);
+  const placed = packRows(inner.map((o) => o.radius), 90);
   anchors = new Map();
   inner.forEach((o, i) => o.keys.forEach((key, j) => anchors.set(key, {
     x: placed.centres[i].x + o.packed.centres[j].x, y: placed.centres[i].y + o.packed.centres[j].y })));
@@ -658,9 +667,9 @@ function drawHulls(ctx, scale, titles) {
   const line = css.getPropertyValue("--line").trim(), bg = css.getPropertyValue("--bg").trim();
   const shapes = [
     ...[...outers].map(([key, list]) => ({ key, list, outer: true, title: list[0].outer_title ?? key,
-      on: key === chosen?.outer, hull: hullAround(list, 14 + OUTER_PAD) })),
+      on: key === chosen?.outer, hull: hullAround(list, GROUP_PAD + OUTER_PAD) })),
     ...[...groups].map(([key, list]) => ({ key, list, outer: false, title: list[0].group_title ?? key,
-      on: key === chosen?.group, hull: hullAround(list, 14) })),
+      on: key === chosen?.group, hull: hullAround(list, GROUP_PAD) })),
   ];
   const titleBoxes = [];
   for (const { outer, title, on, hull } of shapes) {

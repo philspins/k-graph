@@ -51,23 +51,57 @@ SYNTAX = f"""The rules file has two kinds of line. Blank lines and lines startin
    sub-domains are concepts a newcomer would use (for example "Rules engine > Combat"), not folder names.
 2. How a large group of entities is divided: `subject Name: regex`, and deeper groups with
    `subject Name > Sub-name: regex` (any depth). The regex is searched for, ignoring case, in an
-   entity's name and the first 400 characters of its text, and the first matching line wins;
+   entity's name, the first 400 characters of its text and the names of its members (a type's
+   methods), and the first matching line wins;
    entities no line matches go to "{OTHER_SUBJECT}". `subject Name @ Domain > Sub-domain: regex` limits a
    line to that part of the tree. A name in a `subject A > B` line must be a subject that exists:
    either one you named in a `subject A: regex` line, or one listed below under "Subjects now".
    `subject * > Name: regex` divides every subject of that level the same way.
    A data record (one element of an array in a data file, such as one card of a deck) is one
    entity, and a subject regex is also searched for in its values, written `key=value; key=value`:
-   `type=range\\b` matches the records that hold that value.
+   `type=range\\b` matches the records that hold that value. A value that several records share
+   is also an entity of its own, a concept named after the value ("Poison").
 
-Every group is a concept: what its contents are about, in the project's own vocabulary (for a game:
-"Combat", "Resting", "Scenario setup"). Never name a group after a kind of file or code ("Classes",
-"Methods", "Sections", "Documents", "Data files", "Images"): what a node is, is already recorded for
-every entity and is not a level of the tree. Keep tests, data and documents with the concept they
-are about, and prefer several balanced groups to one group that holds nearly everything. A name or
-a file name is a weak sign of what an entity is: where "Data records and what they hold" lists the
-values of a group's records, divide the group by what those values say each record is (for a game,
-one class's cards into attacks at range, attacks in melee, healing, movement)."""
+Principles for the groups:
+
+- Every group is a concept: what its contents are about, in the project's own vocabulary (for a
+  game: "Combat", "Resting", "Scenario setup"). Never name a group after a kind of file or code
+  ("Classes", "Methods", "Sections", "Documents", "Data files", "Images"): what a node is, is
+  already recorded for every entity and is not a level of the tree. Keep tests, data and documents
+  with the concept they are about.
+- Cover the whole domain. Look at everything listed before naming anything: the entities (things
+  with a name), the classes (kinds of thing: card types, monster families), the relationships
+  between them, and the rules and axioms the project states. Every large part gets a concept.
+- Make a network, not a tree with one centre. No group that everything hangs from ("Core", "Game",
+  "General", "Misc"): where one group would hold most of the entities, it is a centre, so divide
+  it. Prefer several groups of similar weight, and spread entities over them.
+- Group by what entities hold and are about, never by the wording of their titles, their file
+  names, their order, their numbering or their first letter. A name or a file name is a weak sign
+  of what an entity is: where "Data records and what they hold" lists the values of a group's
+  records, divide the group by what those values say each record is (for a game, one class's cards
+  into attacks at range, attacks in melee, healing, movement). Questions and answers go with the
+  others on the same topic.
+- Balance description and function. Cover the descriptive concepts (what things are, what they are
+  part of, their attributes, where they are) and the functional ones (rules, causes, dependencies,
+  sequences, oppositions). A tree of only kinds of thing has missed half of the project.
+- To find the concepts, ask of each part how its entities relate, by these relations: [isA] class
+  membership, [partOf] component, [hasAttribute] property, [relatedTo] association, [dependentOn]
+  dependency, [causes] cause and effect, [locatedIn] place, [occursAt] time and sequence,
+  [derivedFrom] origin, [opposes] contrast or alternative. Entities joined by one of them belong
+  together: the steps of a round, in order, are one group ([occursAt]); the two ways to rest are
+  one ([opposes]); the cards that share a type are one ([isA]). The graph itself records four of
+  these as edges (implements, contains, has_value, mentions and links_to).
+
+Two sketches of the shape, from another project: do not copy their names or regexes.
+Avoid (one centre, groups by kind and by order):
+  Game > Classes: \\.cs$
+  Game > Data files: \\.json$
+  subject Questions 1 to 50: ^faq
+Prefer (several concepts of similar weight, divided by what entities hold):
+  Rules engine > Combat: /Combat/|CombatTests
+  Characters > Ability cards: data/character-ability-cards/|/Cards/
+  subject * > Ranged attacks @ Characters > Ability cards: type=range\\b
+  subject Faq > Looting @ Game rules > Rulebook: \\bloot"""
 
 
 class SuggestError(Exception):

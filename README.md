@@ -18,16 +18,8 @@ k-graph /path/to/My-First-Board-Game --output knowledge-graph.json
 k-graph /path/to/My-First-Board-Game --output knowledge-graph.json --verify
 ```
 
-| Option | Effect |
-|---|---|
-| `--ignore-file PATH` | Use this file's `.gitignore`-style patterns instead of the repository's `.kgraphignore` (see below). |
-| `--include REGEX` | Scan only files whose repository-relative path (for example `docs/rules.md`) matches `REGEX` anywhere. Repeatable; a path needs to match one. Anchor with `^` for a directory: `--include '^(docs\|src)/'`. |
-| `--exclude REGEX` | Skip files whose repository-relative path matches `REGEX` anywhere, for example `'^vendor/'` or `'\.min\.js$'`. Repeatable; applied after `--include`. |
-| `--max-target-files N` | Don't link a term defined in more than `N` files of one kind (default 5). Skipped terms are printed. |
-| `--include-weak` | Also link lone prose words, such as "first" to a `First()` method. Noisy. |
-| `--verify` | Instead of generating, re-check an existing `--output` graph against the repository, including files added, removed or edited since the build (from its [receipt](#build-receipt)). Exits 1 and lists every stale or unverifiable entry. |
-| `--unresolved-file [PATH]` | Also write every term that was not linked to PATH (default `unresolved-terms.txt`), one per line as `term  # 12 data_key files`, most widely defined first: a start for a list of terms to ignore. With `--unresolved` it writes the list from the existing graph. |
-| `--unresolved` | Instead of generating, list the terms an existing `--output` graph did not link because more than `--max-target-files` files define them. |
+Every command and option is listed, with common examples, in the
+[command reference](#command-reference).
 
 The output is a LlamaIndex `SimplePropertyGraphStore` JSON file:
 
@@ -66,7 +58,7 @@ Run `python -m unittest discover -s tests -v` to run the tests.
 
 ## Generate a graph
 
-A step-by-step walkthrough; the table under [Run locally](#run-locally) lists every option.
+A step-by-step walkthrough; the [command reference](#command-reference) lists every option.
 
 1. **Install** k-graph (Python 3.10+ and Git; see [Run locally](#run-locally)):
 
@@ -140,6 +132,195 @@ terms. The memory bank shows the commit in `overview` and the session-start line
 repository has moved on), says "Not linked from documents" in `node` and `search` for a name whose
 mentions were skipped, and asks for a rebuild when a graph has no receipt.
 
+## Command reference
+
+Installing the package adds six commands. Each prints its options with `--help`.
+
+| Command | What it does | Uses a model |
+|---|---|---|
+| `k-graph` | Scans a repository and writes the graph; also verifies a graph and lists unlinked terms. | No |
+| `k-graph-ontology` | Groups a graph's nodes into a tree of concepts, from a rules file if there is one. | Only with `--suggest` |
+| `k-graph-explore` | Serves the graph and its ontology as a local web app. | No |
+| `k-graph-diff` | Compares two graphs of one repository. | No |
+| `k-graph-mcp` | Serves the graph and notes to coding agents; installs and checks that setup. | No |
+| `k-graph-bench` | Measures the memory bank. | No |
+
+### `k-graph <repository>`
+
+| Option | Default | Effect |
+|---|---|---|
+| `--output PATH` | `knowledge-graph.json` | Where to write the graph, or which graph `--verify` and `--unresolved` read. |
+| `--ignore-file PATH` | `.kgraphignore` in the repository | Use this file's `.gitignore`-style patterns (see [Choosing what to scan](#choosing-what-to-scan)). |
+| `--include REGEX` | everything | Scan only files whose repository-relative path (for example `docs/rules.md`) matches `REGEX` anywhere. Repeatable; a path needs to match one. Anchor with `^` for a directory: `--include '^(docs\|src)/'`. |
+| `--exclude REGEX` | nothing | Skip files whose repository-relative path matches `REGEX` anywhere, for example `'^vendor/'` or `'\.min\.js$'`. Repeatable; applied after `--include`. |
+| `--max-target-files N` | 5 | Don't link a term defined in more than `N` files of one kind. Skipped terms are printed. |
+| `--include-weak` | off | Also link lone prose words, such as "first" to a `First()` method. Noisy. |
+| `--unresolved-file [PATH]` | off; `unresolved-terms.txt` when no PATH is given | Also write every term that was not linked, one per line as `term  # 12 data_key files`, most widely defined first: a start for a list of terms to ignore. With `--unresolved` it writes the list from the existing graph. |
+| `--verify` | | Instead of generating, re-check the `--output` graph against the repository, including files added, removed or edited since the build (from its [receipt](#build-receipt)). Exits 1 and lists every stale or unverifiable entry. |
+| `--unresolved` | | Instead of generating, list the terms the `--output` graph did not link because more than `--max-target-files` files define them. |
+
+### `k-graph-ontology <graph>`
+
+Without `--brief` or `--suggest` it prints the tree. Described under [Ontology](#ontology).
+
+| Option | Default | Effect |
+|---|---|---|
+| `--rules PATH` | none: groups by folder | The [rules file](#naming-groups-by-concept) that names groups by concept, usually `<repository>/.k-graph/.kgraph-ontology`. |
+| `--output PATH` | not written | Also write the tree, with the node IDs of each innermost group, as JSON. |
+| `--subject-min N` | 60 | Split a sub-domain with more than `N` entities into subjects. |
+| `--subdomains N` | 8 | About how many sub-domains to make in each domain. |
+| `--brief` | | Instead of the tree, print the folders and what they hold: what a person or agent needs to write a rules file. |
+| `--suggest` | | Instead of the tree, [ask a model](#having-a-model-draft-the-rules) to draft the rules. Without `--rules` it drafts a whole file; with `--rules` only lines to add to that file. |
+
+These only apply with `--suggest`:
+
+| Option | Default | Effect |
+|---|---|---|
+| `--deepen N` | 0 | After the draft, up to `N` rounds of dividing every group that still holds more than 10 entities. With `--rules`, only this is asked. |
+| `--model ID` | `claude-opus-5-5` | The Anthropic model. |
+| `--yes` | asks first | Send without the "Send it?" question. Needed when there is no terminal. |
+| `--prompt-only` | | Print the prompt and send nothing, to read it or give it to another model or agent. |
+| `--rules-from FILE` | | Check an answer saved in `FILE` and send nothing. Writes the rules only if the answer has no problems. |
+| `--suggest-output PATH` | `.kgraph-ontology.suggested` next to the graph | Where to write the draft. It never overwrites the rules file in use. |
+
+### `k-graph-explore <graph>`
+
+Described under [Explore a graph](#explore-a-graph).
+
+| Option | Default | Effect |
+|---|---|---|
+| `--repository PATH` | none | The repository the graph was built from: shows source lines and images, and marks each edge current or stale. |
+| `--ontology PATH` | `.k-graph/.kgraph-ontology` in `--repository`, if present | The rules file that names the ontology's groups. |
+| `--host HOST` | `127.0.0.1` | Address to listen on. |
+| `--port N` | 8765 | Port to listen on. |
+| `--no-browser` | | Don't open a browser. |
+
+### `k-graph-diff [old] <new>`
+
+Described under [Compare two graphs](#compare-two-graphs).
+
+| Option | Default | Effect |
+|---|---|---|
+| `--base-ref REF` | | Take the earlier graph from Git: the file at the same path as `new`, as committed at `REF`. Leave `old` out. |
+| `--fail-on KINDS` | none: always exits 0 | Comma-separated findings that make the exit code 1: `orphaned-links`, `lost-documentation`, `undocumented-new`. |
+| `--format text\|markdown\|json` | `text` | How to print the comparison. |
+| `--limit N` | 20 | Findings to list for each kind. |
+| `--force` | | Compare even when the graphs were built with different options (otherwise exit 2). |
+
+### `k-graph-mcp`
+
+With no command it serves the [memory bank](#memory-bank-for-coding-agents) over stdio, which is
+what Claude Code starts. `install`, `uninstall` and `doctor` are described under
+[Set up, remove and check](#set-up-remove-and-check).
+
+| Option | Applies to | Default | Effect |
+|---|---|---|---|
+| `--repository PATH` | all | the current folder (a hook: its project folder) | The repository the graph describes. |
+| `--graph PATH` | serving, `doctor` | `docs/k-graph/knowledge-graph.json`, `knowledge-graph.json` or `.k-graph/knowledge-graph.json` in the repository | The graph file. |
+| `--notes PATH` | serving, `doctor` | `.k-graph/memory.jsonl` in the repository | The notes file. |
+| `--hook` | serving | | Run as a Claude Code `SessionStart` or `UserPromptSubmit` hook: read the event from stdin and print context for it. |
+| `--stamp` | serving | | Record a code hash on saved notes that lack one, then exit. |
+| `--usage` | serving | | Summarize `.k-graph/usage.jsonl` (recorded when `K_GRAPH_LOG=1`), then exit. |
+| `--print-config` | serving | | Print the `.mcp.json` and hook settings for this install, then exit. |
+| `--global` | `install`, `uninstall` | this repository | Put the hooks, skills and `CLAUDE.md` block in `~/.claude`. |
+| `--yes`, `-y` | `install`, `uninstall` | asks first | Apply without asking. |
+| `--dry-run` | `install`, `uninstall` | | Show what would change and write nothing. |
+
+### `k-graph-bench <drift|related|hook|latency|all>`
+
+Described under [Measure it](#measure-it).
+
+| Option | Default | Effect |
+|---|---|---|
+| `--repository PATH` | | The repository the graph describes. `drift` needs none. |
+| `--graph PATH` | found in the repository | The graph file. |
+| `--samples N` | 30 | Files or names to sample. |
+| `--seed N` | 1 | Seed for the sampling, so a run can be repeated. |
+| `--prompts FILE` | | `hook`: a file of your real prompts, one per line. |
+| `--format markdown\|json` | `markdown` | How to print the results. |
+
+### `scripts\scan_game_repo.ps1`
+
+A PowerShell script that runs the whole chain on one repository: back up the old graph,
+generate, verify, list unlinked terms, build the ontology, ask a model for rules, compare with
+the previous graph, then open the explorer. It activates `.venv` if no virtual environment is
+active.
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `-Repository PATH` | `..\My First Board Game` | The repository to scan. Its rules file is read from `.k-graph\.kgraph-ontology` there. |
+| `-OutputDir PATH` | `.k-graph\output` in this repository | Folder for the files below. |
+| `-Graph NAME` | `game.json` | The graph file. A name with a folder in it is used as given. |
+| `-OntologyJson NAME` | `game-ontology.json` | The ontology tree. |
+| `-UnresolvedFile NAME` | `unresolved-terms.txt` | The list of unlinked terms. |
+| `-NoSuggest` | | Don't ask a model for rules, so nothing is sent anywhere. |
+| `-FromScratch` | | Ask for a whole rules file, without showing the model the repository's own. Without it, and with a rules file in the repository, the model is asked only for lines to add to that file. |
+| `-Deepen N` | 0 | Also run `N` rounds of dividing the large groups (`--deepen`). |
+| `-NoExplore` | | Don't open the explorer at the end. |
+| `-Doctor` | | Also run `k-graph-mcp doctor`. |
+| `-Bench` | | Also run `k-graph-bench all` (slow). |
+| `-NoSpinner` | | No animation while a step is working. |
+
+### Common examples
+
+Build a graph, check it and look at it, with no model involved:
+
+```sh
+k-graph /path/to/repo --output /path/to/repo/.k-graph/knowledge-graph.json
+k-graph /path/to/repo --output /path/to/repo/.k-graph/knowledge-graph.json --verify
+k-graph-explore /path/to/repo/.k-graph/knowledge-graph.json --repository /path/to/repo
+```
+
+Have a model draft the whole ontology, then look at the draft before adopting it. The draft is
+written next to the graph as `.kgraph-ontology.suggested`, and nothing uses it until you pass it
+with `--rules` or `--ontology`, or save it as the repository's rules file:
+
+```sh
+k-graph-ontology graph.json --suggest --deepen 2                  # whole file, then 2 rounds of dividing
+k-graph-ontology graph.json --rules .kgraph-ontology.suggested    # print the tree the draft gives
+k-graph-explore graph.json --repository /path/to/repo --ontology .kgraph-ontology.suggested
+cp .kgraph-ontology.suggested /path/to/repo/.k-graph/.kgraph-ontology   # adopt it
+```
+
+The same with the scan script, which also rebuilds the graph first:
+
+```powershell
+.\scripts\scan_game_repo.ps1 -FromScratch -Deepen 2 -NoExplore
+k-graph-explore .k-graph\output\game.json --repository "..\My First Board Game" --ontology .k-graph\output\.kgraph-ontology.suggested
+```
+
+Keep your own rules file and have the model only divide its large groups:
+
+```sh
+k-graph-ontology graph.json --suggest --rules /path/to/repo/.k-graph/.kgraph-ontology --deepen 2
+```
+
+See what would be sent, use any model or agent, and check its answer:
+
+```sh
+k-graph-ontology graph.json --suggest --prompt-only > prompt.txt
+k-graph-ontology graph.json --suggest --rules-from answer.md
+```
+
+Scan only part of a repository, and write the list of terms that were not linked:
+
+```sh
+k-graph /path/to/repo --include '^(docs|src)/' --exclude '\.min\.js$' --unresolved-file
+```
+
+Fail a check when a change breaks a link from a document:
+
+```sh
+k-graph-diff --base-ref origin/main docs/k-graph/knowledge-graph.json --fail-on orphaned-links
+```
+
+Set up the memory bank for Claude Code in a repository, and check it:
+
+```sh
+k-graph-mcp install
+k-graph-mcp doctor
+```
+
 ## Explore a graph
 
 ```sh
@@ -155,8 +336,8 @@ folder, the explorer prints a warning and shows it in the header.
   a map. The bar at the top right switches between **Domains**, **Sub-domains**, **Subjects** and
   **Entities**; click a domain, sub-domain or subject to open it (a sub-domain too small to have
   subjects opens straight to its entities), and the trail below the bar to go
-  back up, or zoom out past the fitted view to go up a level at a time (to the domains and the
-  links between them). Each item is drawn inside an outline for its parent, within a wider outline for its
+  back up. Zooming and panning never change the level, so you can zoom out to see where an
+  item's edges go. Each item is drawn inside an outline for its parent, within a wider outline for its
   grandparent: subjects inside their sub-domain inside their domain, and entities (sized by
   references, with the reference edges among them) inside their subject or sub-domain. What a node
   is (a class, a method, a section, an image) is not a level: hover over an item to see it.
